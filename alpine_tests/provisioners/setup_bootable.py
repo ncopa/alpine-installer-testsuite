@@ -3,7 +3,7 @@ from __future__ import annotations
 from ..console import ConsoleSession
 from ..machine import Machine
 from ..models import Scenario, SetupBootableConfig
-from .interactive import ProvisionerResult, login_to_shell, run_shell_command
+from .interactive import ProvisionerResult, load_alpine_conf, login_to_shell, run_shell_command
 
 
 class SetupBootableProvisioner:
@@ -12,6 +12,7 @@ class SetupBootableProvisioner:
     ) -> ProvisionerResult:
         bootable = config
         login_to_shell(machine, scenario, bootable.login, console)
+        load_alpine_conf(machine, scenario, bootable.login, console)
 
         self._setup_network(machine, console, scenario, bootable)
         self._partition_disk(machine, console, scenario, bootable)

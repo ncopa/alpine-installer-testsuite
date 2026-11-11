@@ -5,7 +5,7 @@ import time
 from ..console import ConsoleSession
 from ..machine import Machine
 from ..models import Scenario, SetupAlpineConfig
-from .interactive import ProvisionerResult, login_to_shell, run_shell_command
+from .interactive import ProvisionerResult, load_alpine_conf, login_to_shell, run_shell_command
 
 
 class SetupAlpineProvisioner:
@@ -16,6 +16,7 @@ class SetupAlpineProvisioner:
     ) -> ProvisionerResult:
         installer = config
         login_to_shell(machine, scenario, installer.login, console)
+        load_alpine_conf(machine, scenario, installer.login, console)
 
         if installer.fix_boot_console:
             export_offset = len(console.read())

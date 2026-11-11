@@ -150,6 +150,12 @@ def build_qemu_launch_plan(scenario: Scenario, phase: BootPhase, boot_media: Res
     if boot_media.iso_image is not None:
         args.extend(["-cdrom", str(boot_media.iso_image.path)])
 
+    if boot_media.alpine_conf_iso is not None:
+        args.extend([
+            "-drive",
+            f"media=cdrom,readonly=on,file={boot_media.alpine_conf_iso.path}",
+        ])
+
     uefi_firmware = None
     if scenario.storage.boot_mode == "uefi":
         uefi_firmware = _find_uefi_firmware(release.arch)

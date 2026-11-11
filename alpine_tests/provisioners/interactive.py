@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from textwrap import dedent
 from uuid import uuid4
 
 from ..console import ConsoleSession
@@ -48,6 +49,39 @@ def run_shell_command(
             prompt_markers, from_offset=end.offset + len(end.pattern), timeout=timeout,
         )
     return output
+
+
+def load_alpine_conf(
+    machine: Machine, scenario: Scenario, login: SmokeLoginConfig, console: ConsoleSession,
+) -> None:
+    if machine.boot_media is None or machine.boot_media.alpine_conf_iso is None:
+        return
+    machine.record_event("console:alpine-conf-loading")
+    command = dedent("""\
+        mkdir -p /media/ALPINECONF &&
+        mount -o ro LABEL=ALPINECONF /media/ALPINECONF &&
+        for source in /media/ALPINECONF/*; do
+            case "${source##*/}" in
+                bin|sbin)
+                    for tool in "$source"/*; do
+                        target=$(command -v "${tool##*/}") || target="/${source##*/}/${tool##*/}"
+                        mkdir -p "${target%/*}" && cp -a "$tool" "$target" || exit 1
+                    done ;;
+                *)
+                    if [ -d "$source" ]; then
+                        mkdir -p "/${source##*/}" &&
+                        cp -a "$source"/. "/${source##*/}/" || exit 1
+                    else
+                        cp -a "$source" / || exit 1
+                    fi ;;
+            esac
+        done && umount /media/ALPINECONF
+        """).strip()
+    run_shell_command(
+        console, command, (), login.post_login_markers,
+        scenario.resources.timeout_seconds,
+    )
+    machine.record_event("console:alpine-conf-loaded")
 
 
 def login_to_shell(

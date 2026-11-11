@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 def pytest_addoption(parser):
     parser.addoption("--iso", action="store", help="path to Alpine ISO image")
-    parser.addoption("--alpine-conf-iso", action="store", help='optional iso image with alpine-conf')
+    parser.addoption("--alpine-conf-iso", action="store", help="optional ALPINECONF ISO with development scripts")
     parser.addoption(
         "--run-mode",
         action="store",
@@ -31,6 +31,9 @@ def pytest_configure(config):
             parse_iso_release(iso)
         except ValueError as exc:
             raise pytest.UsageError(str(exc)) from exc
+    alpine_conf_iso = config.getoption("--alpine-conf-iso")
+    if alpine_conf_iso and not Path(alpine_conf_iso).is_file():
+        raise pytest.UsageError(f"alpine-conf ISO does not exist: {alpine_conf_iso}")
     numprocesses = getattr(config.option, "numprocesses", 0)
     if numprocesses and os.environ.get("ALPINE_TEST_CONSOLE_TEE"):
         raise pytest.UsageError(
@@ -129,7 +132,7 @@ def run_scenario(tmp_path):
 
 
 @pytest.fixture
-def integration_runner(tmp_path, iso_path):
+def integration_runner(tmp_path, iso_path, request):
     from alpine_tests.boot_media import BootMediaProvider
     from alpine_tests.qemu import SubprocessQemuBackend
     from alpine_tests.runner import ScenarioRunner
@@ -140,7 +143,10 @@ def integration_runner(tmp_path, iso_path):
     return ScenarioRunner(
         tmp_path,
         qemu_backend=SubprocessQemuBackend(),
-        boot_media_provider=BootMediaProvider(iso_path=iso_path),
+        boot_media_provider=BootMediaProvider(
+            iso_path=iso_path,
+            alpine_conf_iso=request.config.getoption("--alpine-conf-iso"),
+        ),
     )
 
 
