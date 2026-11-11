@@ -98,7 +98,16 @@ class SetupAlpineConfig:
     post_install_shell_checks: tuple[ShellCheck, ...] = ()
 
 
-ProvisionerConfig = SmokeLoginConfig | ShellCommandConfig | SetupAlpineConfig
+@dataclass(frozen=True)
+class SetupBootableConfig:
+    login: SmokeLoginConfig
+    disk_device: str = "/dev/vda"
+    partition: str = "/dev/vda1"
+    fs_type: str = "vfat"
+    console_device: str = "ttyS0"
+
+
+ProvisionerConfig = SmokeLoginConfig | ShellCommandConfig | SetupAlpineConfig | SetupBootableConfig
 
 
 @dataclass(frozen=True)

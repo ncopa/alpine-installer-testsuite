@@ -8,11 +8,13 @@ from ..models import (
     ProvisionerConfig,
     Scenario,
     SetupAlpineConfig,
+    SetupBootableConfig,
     ShellCommandConfig,
     SmokeLoginConfig,
 )
 from .interactive import ProvisionerResult
 from .setup_alpine import SetupAlpineProvisioner
+from .setup_bootable import SetupBootableProvisioner
 from .shell_command import ShellCommandProvisioner
 from .smoke_login import SmokeLoginProvisioner
 
@@ -31,4 +33,5 @@ PROVISIONERS: dict[type, Provisioner] = {
     SmokeLoginConfig: SmokeLoginProvisioner(),
     ShellCommandConfig: ShellCommandProvisioner(),
     SetupAlpineConfig: SetupAlpineProvisioner(),
+    SetupBootableConfig: SetupBootableProvisioner(),
 }

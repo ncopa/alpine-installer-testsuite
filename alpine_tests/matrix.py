@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .boot import iso_boot
+from .boot import disk_boot, iso_boot
 from .models import (
     BootPhase,
     Resources,
     Release,
     Scenario,
     SetupAlpineConfig,
+    SetupBootableConfig,
     ShellCheck,
     ShellCommandConfig,
     SmokeLoginConfig,
@@ -28,6 +29,7 @@ def integration_scenarios(mode: str = "install") -> list[Scenario]:
         *integration_shell_command_scenarios(),
         *integration_setup_alpine_scenarios(),
         *integration_setup_alpine_diskless_scenarios(mode),
+        *integration_setup_bootable_scenarios(mode),
     ]
 
 
@@ -152,3 +154,59 @@ def integration_setup_alpine_diskless_scenarios(mode: str = "install") -> list[S
                     ),
                 ))
     return scenarios
+
+
+def integration_setup_bootable_scenarios(mode: str = "install") -> list[Scenario]:
+    if mode == "smoke":
+        return []
+    iso_login = _iso_login()
+    copied_login = replace(iso_login, boot_prompt_markers=())
+    installer = SetupAlpineConfig(
+        login=copied_login, password="testpassword", disk_mode="none", disk_device="none",
+        installer_next_markers=("Which one do you want to initialize",),
+        post_install_shell_checks=(ShellCheck(
+            "persist-config",
+            "echo BOOTABLE_PERSISTED > /etc/ait-persisted && lbu commit && echo CONFIG_SAVED",
+            ("CONFIG_SAVED",),
+        ),),
+    )
+    persisted_login = SmokeLoginConfig(
+        console_markers=("login:",), login_user="root", password="testpassword",
+        post_login_markers=("alpine:~#",),
+        shell_checks=(
+            ShellCheck("persisted-config", "cat /etc/ait-persisted", ("BOOTABLE_PERSISTED",)),
+            ShellCheck("hostname", "hostname", ("alpine",)),
+        ),
+    )
+    scenarios = []
+    for boot_mode in ("bios", "uefi"):
+        for disk_type in ("virtio", "ide", "nvme", "usb"):
+            curated = (boot_mode, disk_type) == ("bios", "virtio")
+            if mode == "install" and not curated:
+                continue
+            device = "/dev/" + _disk_device_names(disk_type, 1)
+            partition = device + ("p1" if disk_type == "nvme" else "1")
+            bootable = SetupBootableConfig(login=iso_login, disk_device=device, partition=partition)
+            scenarios.append(Scenario(
+                name=f"setup-bootable-{disk_type}-{boot_mode}",
+                tier="install" if curated else "matrix",
+                storage=StorageLayout(disk_count=1, disk_type=disk_type, disk_size_mb=512, boot_mode=boot_mode),
+                resources=Resources(memory_mb=512, timeout_seconds=120, concurrency_cost=2),
+                run_modes=("install", "full") if curated else ("full",),
+                phases=(
+                    BootPhase(iso_boot(), bootable),
+                    BootPhase(disk_boot(), installer),
+                    BootPhase(disk_boot(), persisted_login),
+                ),
+            ))
+    return scenarios
+
+
+def _disk_device_names(disk_type: str, disk_count: int) -> str:
+    if disk_type == "virtio":
+        return " ".join(f"vd{chr(ord('a') + index)}" for index in range(disk_count))
+    if disk_type in ("ide", "usb"):
+        return " ".join(f"sd{chr(ord('a') + index)}" for index in range(disk_count))
+    if disk_type == "nvme":
+        return " ".join(f"nvme{index}n1" for index in range(disk_count))
+    raise ValueError(f"unsupported disk type: {disk_type}")
