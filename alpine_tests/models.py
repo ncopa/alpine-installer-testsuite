@@ -74,7 +74,30 @@ class ShellCommandConfig:
     shell_output_markers: tuple[str, ...] = ()
 
 
-ProvisionerConfig = SmokeLoginConfig | ShellCommandConfig
+@dataclass(frozen=True)
+class SetupAlpineConfig:
+    login: SmokeLoginConfig
+    installer_hostname: str = "alpine"
+    installer_next_markers: tuple[str, ...] = ()
+    password: str | None = None
+    timezone: str = "UTC"
+    proxy_url: str = ""
+    create_user: bool = False
+    user_name: str = "juser"
+    ssh_server: str = "none"
+    disk_mode: str = "sys"
+    disk_device: str = "vda"
+    rootfs: str = "ext4"
+    disk_label: str | None = None
+    encryption_password: str | None = None
+    retry_encryption_confirmation: bool = False
+    config_storage_default: bool = True
+    cache_dir_default: bool = True
+    fix_boot_console: bool = False
+    post_install_shell_checks: tuple[ShellCheck, ...] = ()
+
+
+ProvisionerConfig = SmokeLoginConfig | ShellCommandConfig | SetupAlpineConfig
 
 
 @dataclass(frozen=True)

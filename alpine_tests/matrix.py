@@ -8,6 +8,7 @@ from .models import (
     Resources,
     Release,
     Scenario,
+    SetupAlpineConfig,
     ShellCommandConfig,
     SmokeLoginConfig,
 )
@@ -23,6 +24,7 @@ def integration_scenarios(mode: str = "install") -> list[Scenario]:
     return [
         *integration_boot_smoke_scenarios(),
         *integration_shell_command_scenarios(),
+        *integration_setup_alpine_scenarios(),
     ]
 
 
@@ -77,5 +79,22 @@ def integration_shell_command_scenarios() -> list[Scenario]:
             )),),
             resources=Resources(memory_mb=512, vcpus=1, timeout_seconds=45),
             run_modes=("smoke", "install", "full"),
+        )
+    ]
+
+
+def integration_setup_alpine_scenarios() -> list[Scenario]:
+    return [
+        Scenario(
+            name="setup-alpine-bios-integration",
+            tier="install",
+            storage=boot_media_only(boot_mode="bios"),
+            phases=(BootPhase(iso_boot(), SetupAlpineConfig(
+                login=_iso_login(),
+                installer_hostname="alpine",
+                installer_next_markers=("Which one do you want to initialize",),
+            )),),
+            resources=Resources(memory_mb=512, vcpus=1, timeout_seconds=45),
+            run_modes=("install", "full"),
         )
     ]

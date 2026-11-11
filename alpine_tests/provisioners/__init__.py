@@ -7,10 +7,12 @@ from ..machine import Machine
 from ..models import (
     ProvisionerConfig,
     Scenario,
+    SetupAlpineConfig,
     ShellCommandConfig,
     SmokeLoginConfig,
 )
 from .interactive import ProvisionerResult
+from .setup_alpine import SetupAlpineProvisioner
 from .shell_command import ShellCommandProvisioner
 from .smoke_login import SmokeLoginProvisioner
 
@@ -28,4 +30,5 @@ class Provisioner(Protocol):
 PROVISIONERS: dict[type, Provisioner] = {
     SmokeLoginConfig: SmokeLoginProvisioner(),
     ShellCommandConfig: ShellCommandProvisioner(),
+    SetupAlpineConfig: SetupAlpineProvisioner(),
 }
