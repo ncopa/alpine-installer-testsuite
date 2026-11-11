@@ -22,6 +22,14 @@ def parse_iso_release(iso_path: str | Path) -> Release:
 
 
 def unsupported_reason(scenario: Scenario) -> str | None:
+    boot_sources = [phase.boot_source for phase in scenario.phases]
     if scenario.release.arch not in ("x86", "i386", "x86_64"):
         return "integration harness currently supports only x86 and x86_64 ISOs"
+    if scenario.required_flavor not in (None, scenario.release.flavor):
+        return f"requires a {scenario.required_flavor} ISO"
+    if scenario.release.flavor == "xen" and (
+        (scenario.storage.disk_count and scenario.storage.disk_type == "virtio")
+        or any(source.disk_type == "virtio" for source in boot_sources)
+    ):
+        return "virtio disks are not supported by the Xen ISO"
     return None

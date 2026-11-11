@@ -138,6 +138,7 @@ class Scenario:
     release: Release = field(default_factory=Release)
     resources: Resources = field(default_factory=Resources)
     run_modes: tuple[str, ...] = ("install", "full")
+    required_flavor: str | None = None
 
     @property
     def id(self) -> str:

@@ -10,8 +10,9 @@ from alpine_tests.matrix import (
     integration_boot_smoke_scenarios,
     integration_shell_command_scenarios,
     integration_tiny_cloud_scenarios,
+    integration_xen_dom0_scenarios,
 )
-from alpine_tests.provisioners.interactive import run_shell_command
+from alpine_tests.provisioners.interactive import login_to_shell, run_shell_command
 from alpine_tests.provisioners.shell_command import ShellCommandProvisioner
 from alpine_tests.provisioners.tiny_cloud import TinyCloudProvisioner
 from alpine_tests.qemu import FakeQemuBackend
@@ -77,12 +78,18 @@ def test_command_accepts_real_output_and_completion():
     assert output.strip() == "FIRST\nSECOND"
 
 
-@pytest.mark.parametrize("kind", ("release", "tiny-cloud"))
+@pytest.mark.parametrize("kind", ("release", "domu", "tiny-cloud"))
 def test_provisioner_rejects_echo_only_console(tmp_path, kind):
     if kind == "release":
         scenario = integration_shell_command_scenarios()[0]
         config = scenario.phases[0].config
         provision = ShellCommandProvisioner().run
+    elif kind == "domu":
+        scenario = integration_xen_dom0_scenarios()[0]
+        installer = scenario.phases[0].config
+        check = installer.post_install_shell_checks[-1]
+        config = replace(installer.login, shell_checks=(check,))
+        provision = login_to_shell
     else:
         scenario = integration_tiny_cloud_scenarios()[0]
         config = scenario.phases[0].config

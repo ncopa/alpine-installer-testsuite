@@ -17,6 +17,7 @@ from .models import (
     TinyCloudConfig,
 )
 from .storage import boot_media_only
+from .xen import pv_domain_check
 
 
 def scenarios_for_release(scenarios: list[Scenario], release: Release) -> list[Scenario]:
@@ -34,6 +35,7 @@ def integration_scenarios(mode: str = "install") -> list[Scenario]:
         *integration_setup_alpine_sys_scenarios(mode),
         *integration_tiny_cloud_scenarios(),
         *integration_tiny_cloud_ssh_scenarios(),
+        *integration_xen_dom0_scenarios(),
     ]
 
 
@@ -456,3 +458,39 @@ def _sys_install_parity_name(
 ) -> str:
     label = "-gpt" if disk_label == "gpt" else ""
     return f"{disk_mode}-{rootfs}-{boot_mode}-{disk_type}-disks{disk_count}{label}"
+
+
+def integration_xen_dom0_scenarios() -> list[Scenario]:
+    dom0_checks = (
+        ShellCheck(name="xen-hypervisor", command="cat /proc/xen/capabilities", output_markers=("control_d",)),
+        ShellCheck(name="xen-bridge", command="xl list", output_markers=("Domain-0",)),
+        pv_domain_check(),
+    )
+    disk_login = SmokeLoginConfig(
+        console_markers=("login:",),
+        login_user="root",
+        password="test1234",
+        post_login_markers=("alpine:~#",),
+    )
+    installer = SetupAlpineConfig(
+        login=_iso_login(),
+        installer_hostname="alpine",
+        password="test1234",
+        disk_mode="sys",
+        disk_device="sda",
+        post_install_shell_checks=dom0_checks,
+    )
+    return [
+        Scenario(
+            name="xen-dom0-pv",
+            tier="install",
+            storage=StorageLayout(disk_count=1, disk_type="ide", disk_size_mb=2048, boot_mode="bios"),
+            resources=Resources(memory_mb=1024, vcpus=2, timeout_seconds=300, concurrency_cost=2),
+            run_modes=("full",),
+            required_flavor="xen",
+            phases=(
+                BootPhase(iso_boot(), installer),
+                BootPhase(disk_boot(), disk_login),
+            ),
+        )
+    ]
