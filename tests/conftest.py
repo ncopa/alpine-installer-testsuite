@@ -1,7 +1,6 @@
-import libarchive
 import os
-import platform
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -19,6 +18,12 @@ def pytest_addoption(parser):
         choices=("smoke", "install", "full"),
         default="install",
         help="coverage mode for mode-aware scenario generators",
+    )
+    parser.addoption(
+        "--fix-boot-console",
+        action="store_true",
+        default=False,
+        help="add console=ttyS0 to installed system's kernel cmdline (workaround for cryptsys serial boot prompt)",
     )
 
 
@@ -57,8 +62,10 @@ def pytest_generate_tests(metafunc):
 
 
 def pytest_collection_modifyitems(config, items):
+    from alpine_tests.models import SetupAlpineConfig
     from alpine_tests.release import unsupported_reason
 
+    fix_boot_console = config.getoption("--fix-boot-console")
     run_mode = config.getoption("--run-mode")
     kept = []
     deselected = []
@@ -81,6 +88,20 @@ def pytest_collection_modifyitems(config, items):
             reason = unsupported_reason(scenario)
             if reason:
                 item.add_marker(pytest.mark.skip(reason=reason))
+
+        if any(
+            isinstance(phase.config, SetupAlpineConfig) and phase.config.encryption_password is not None
+            for phase in scenario.phases
+        ):
+            if fix_boot_console:
+                item.callspec.params["scenario"] = replace(scenario, phases=tuple(
+                    replace(phase, config=replace(phase.config, fix_boot_console=True))
+                    if isinstance(phase.config, SetupAlpineConfig)
+                    else phase
+                    for phase in scenario.phases
+                ))
+            else:
+                item.add_marker(pytest.mark.skip(reason="encrypted boot requires --fix-boot-console for the serial passphrase prompt"))
 
         item.add_marker(getattr(pytest.mark, scenario.tier))
         item.add_marker(getattr(pytest.mark, f"cost{scenario.resources.concurrency_cost}"))
@@ -148,88 +169,3 @@ def integration_runner(tmp_path, iso_path, request):
             alpine_conf_iso=request.config.getoption("--alpine-conf-iso"),
         ),
     )
-
-
-# Fixtures for the tests that have not moved to the harness yet.
-
-@pytest.fixture(scope='session')
-def iso_file(request):
-    return os.path.realpath(request.config.getoption("--iso"))
-
-@pytest.fixture(scope='session')
-def alpine_conf_iso(request):
-    iso = request.config.getoption("--alpine-conf-iso")
-    if not iso:
-        return None
-    return os.path.realpath(iso)
-
-@pytest.fixture(scope='session')
-def boot_files(tmpdir_factory, iso_file):
-    with libarchive.file_reader(iso_file) as a:
-        outdir = tmpdir_factory.mktemp('data')
-        os.chdir(outdir)
-        for entry in a:
-            entry.perm=0o640
-            if entry.pathname.startswith("boot/vmlinuz"):
-                kernel = str(outdir.join(entry.pathname))
-                libarchive.extract.extract_entries([entry])
-
-            if entry.pathname.startswith("boot/initramfs"):
-                initrd = str(outdir.join(entry.pathname))
-                libarchive.extract.extract_entries([entry])
-
-    return {'kernel': kernel, 'initrd': initrd, 'iso': iso_file}
-
-
-def create_disk_image(path, size=1024*1024*1024):
-    with open(path, 'wb') as f:
-        f.seek(size-1024)
-        f.write(b'\0'*1024)
-    return path
-
-class QemuVM:
-    def __init__(self, iso, tmp_path, numdisks, boot_files):
-        self.iso_arch = os.path.splitext(iso)[0].split('-')[-1]
-
-        if self.iso_arch == 'x86':
-            self.arch = 'i386'
-        elif self.iso_arch == 'armv7' or self.iso_arch == 'armhf':
-            self.arch = 'arm'
-        else:
-            self.arch = self.iso_arch
-
-        if platform.system() == 'Linux':
-            self.accel = 'kvm'
-        elif platform.system() == 'Darwin':
-            self.accel = 'hvf'
-
-        highmemopt = ''
-        if self.arch == 'i386' or self.arch == 'x86_64':
-            self.machine = 'q35'
-            self.console = 'ttyS0'
-        elif self.arch == 'aarch64' or self.arch == 'arm':
-            self.machine = 'virt'
-            self.console = 'ttyAMA0'
-            if platform.system() == 'Darwin':
-                highmemopt = ',highmem=off'
-
-        self.machine_args = ['-machine', self.machine+',accel='+self.accel+highmemopt, '-cpu', 'host']
-        self.prog = "qemu-system-"+self.arch
-
-        if platform.system() == 'Darwin':
-            edk2_path = '/opt/homebrew/share/qemu'
-        else:
-            edk2_path = '/usr/share/qemu'
-
-        self.uefi_code = edk2_path+'/edk2-'+self.arch+'-code.fd'
-
-        self.images = []
-        for i in range(numdisks):
-            self.images.append(create_disk_image(tmp_path / f"disk{i}.img"))
-
-        self.boot = boot_files
-
-@pytest.fixture
-def qemu(iso_file, tmp_path, numdisks, boot_files):
-    return QemuVM(iso_file, tmp_path, numdisks, boot_files)
-

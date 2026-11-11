@@ -30,6 +30,7 @@ def integration_scenarios(mode: str = "install") -> list[Scenario]:
         *integration_setup_alpine_scenarios(),
         *integration_setup_alpine_diskless_scenarios(mode),
         *integration_setup_bootable_scenarios(mode),
+        *integration_setup_alpine_sys_scenarios(mode),
     ]
 
 
@@ -202,6 +203,69 @@ def integration_setup_bootable_scenarios(mode: str = "install") -> list[Scenario
     return scenarios
 
 
+def _sys_install_scenario(
+    name: str,
+    disk_mode: str,
+    rootfs: str = "ext4",
+    boot_mode: str = "bios",
+    disk_count: int = 1,
+    disk_type: str = "virtio",
+    timeout: int = 300,
+    encryption_password: str | None = None,
+    boot_passphrase: str | None = None,
+    disk_device: str | None = None,
+    disk_label: str | None = None,
+    tier: str = "install",
+    run_modes: tuple[str, ...] = ("install", "full"),
+) -> Scenario:
+    shell_checks = [ShellCheck(name="rootfs", command="awk '$2 == \"/\" { print $3 }' /proc/mounts", output_markers=(rootfs,))]
+    shell_checks.extend((
+        ShellCheck("user", "id -un", ("juser",)),
+        ShellCheck("home", "pwd", ("/home/juser",)),
+        ShellCheck("firmware", "apk info -e linux-firmware-none", ("linux-firmware-none",)),
+        ShellCheck(
+            "boot-size",
+            "df -Pk /boot | awk 'NR == 2 { if ($2 < 90000) exit 1; print \"BOOT_SIZE_OK\" }'",
+            ("BOOT_SIZE_OK",),
+        ),
+    ))
+    if disk_mode == "lvmsys":
+        shell_checks.append(ShellCheck(name="lvm-root", command="awk '$2 == \"/\" { print $1 }' /proc/mounts", output_markers=("lv_root",)))
+    if disk_count > 1:
+        shell_checks.append(ShellCheck(name="raid1", command="cat /proc/mdstat", output_markers=("raid1",)))
+    disk_login_pw = SmokeLoginConfig(
+        console_markers=("login:",),
+        login_user="juser",
+        password="test1234",
+        boot_passphrase=boot_passphrase,
+        post_login_markers=("alpine:~$",),
+        shell_checks=tuple(shell_checks),
+    )
+    installer_config = SetupAlpineConfig(
+        login=_iso_login(),
+        installer_hostname="alpine",
+        password="test1234",
+        create_user=True,
+        disk_mode=disk_mode,
+        disk_device=disk_device or _disk_device_names(disk_type, disk_count),
+        rootfs=rootfs,
+        disk_label=disk_label,
+        encryption_password=encryption_password,
+        retry_encryption_confirmation=encryption_password is not None,
+    )
+    return Scenario(
+        name=name,
+        tier=tier,
+        storage=StorageLayout(disk_count=disk_count, disk_type=disk_type, disk_size_mb=2048, boot_mode=boot_mode),
+        resources=Resources(memory_mb=1024, vcpus=2, timeout_seconds=timeout, concurrency_cost=2),
+        run_modes=run_modes,
+        phases=(
+            BootPhase(iso_boot(), installer_config),
+            BootPhase(disk_boot(), disk_login_pw),
+        ),
+    )
+
+
 def _disk_device_names(disk_type: str, disk_count: int) -> str:
     if disk_type == "virtio":
         return " ".join(f"vd{chr(ord('a') + index)}" for index in range(disk_count))
@@ -210,3 +274,24 @@ def _disk_device_names(disk_type: str, disk_count: int) -> str:
     if disk_type == "nvme":
         return " ".join(f"nvme{index}n1" for index in range(disk_count))
     raise ValueError(f"unsupported disk type: {disk_type}")
+
+
+def integration_setup_alpine_sys_scenarios(mode: str = "install") -> list[Scenario]:
+    if mode == "smoke":
+        return []
+    return _curated_sys_install_scenarios()
+
+
+def _curated_sys_install_scenarios() -> list[Scenario]:
+    return [
+        _sys_install_scenario("sys-ext4-bios", disk_mode="sys", rootfs="ext4"),
+        _sys_install_scenario("sys-ext4-uefi", disk_mode="sys", rootfs="ext4", boot_mode="uefi"),
+        _sys_install_scenario("sys-xfs-bios", disk_mode="sys", rootfs="xfs"),
+        _sys_install_scenario("sys-btrfs-bios", disk_mode="sys", rootfs="btrfs"),
+        _sys_install_scenario("lvmsys-ext4-bios", disk_mode="lvmsys", rootfs="ext4"),
+        _sys_install_scenario("cryptsys-ext4-bios", disk_mode="cryptsys", rootfs="ext4", encryption_password="test1234", boot_passphrase="test1234"),
+        _sys_install_scenario("sys-ext4-raid1", disk_mode="sys", rootfs="ext4", disk_count=2),
+        _sys_install_scenario("sys-ext4-gpt-bios", disk_mode="sys", rootfs="ext4", disk_label="gpt"),
+        _sys_install_scenario("sys-ext4-nvme-bios", disk_mode="sys", rootfs="ext4", disk_type="nvme"),
+        _sys_install_scenario("sys-ext4-usb-bios", disk_mode="sys", rootfs="ext4", disk_type="usb"),
+    ]
