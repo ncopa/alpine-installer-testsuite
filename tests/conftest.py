@@ -11,8 +11,105 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def pytest_addoption(parser):
-    parser.addoption("--iso", action="store", help="iso image to test")
+    parser.addoption("--iso", action="store", help="path to Alpine ISO image")
     parser.addoption("--alpine-conf-iso", action="store", help='optional iso image with alpine-conf')
+    parser.addoption(
+        "--run-mode",
+        action="store",
+        choices=("smoke", "install", "full"),
+        default="install",
+        help="coverage mode for mode-aware scenario generators",
+    )
+
+
+def pytest_configure(config):
+    iso = config.getoption("--iso")
+    if iso:
+        from alpine_tests.release import parse_iso_release
+
+        try:
+            parse_iso_release(iso)
+        except ValueError as exc:
+            raise pytest.UsageError(str(exc)) from exc
+    numprocesses = getattr(config.option, "numprocesses", 0)
+    if numprocesses and os.environ.get("ALPINE_TEST_CONSOLE_TEE"):
+        raise pytest.UsageError(
+            "ALPINE_TEST_CONSOLE_TEE is incompatible with pytest-xdist (-n). "
+            "Run without -n to see console output on the terminal."
+        )
+
+
+def pytest_generate_tests(metafunc):
+    generator = getattr(metafunc.module, "scenario_generator", None)
+    if generator is None or "scenario" not in metafunc.fixturenames:
+        return
+    from alpine_tests.matrix import scenarios_for_release
+    from alpine_tests.models import Release
+    from alpine_tests.release import parse_iso_release
+
+    iso = metafunc.config.getoption("--iso")
+    release = parse_iso_release(iso) if iso else Release()
+    scenarios = scenarios_for_release(generator(metafunc.config.getoption("--run-mode")), release)
+    metafunc.parametrize("scenario", scenarios, ids=str)
+
+
+def pytest_collection_modifyitems(config, items):
+    from alpine_tests.release import unsupported_reason
+
+    run_mode = config.getoption("--run-mode")
+    kept = []
+    deselected = []
+
+    for item in items:
+        scenario = getattr(getattr(item, "callspec", None), "params", {}).get("scenario")
+        if scenario is None:
+            kept.append(item)
+            continue
+
+        if not hasattr(scenario, "run_modes"):
+            deselected.append(item)
+            continue
+
+        if not _scenario_in_run_mode(scenario, run_mode):
+            deselected.append(item)
+            continue
+
+        if item.get_closest_marker("integration"):
+            reason = unsupported_reason(scenario)
+            if reason:
+                item.add_marker(pytest.mark.skip(reason=reason))
+
+        item.add_marker(getattr(pytest.mark, scenario.tier))
+        item.add_marker(getattr(pytest.mark, f"cost{scenario.resources.concurrency_cost}"))
+        item.user_properties.append(("concurrency_cost", scenario.resources.concurrency_cost))
+        if _is_matrix_scenario(scenario):
+            item.add_marker(pytest.mark.matrix)
+        kept.append(item)
+
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = kept
+
+
+def _scenario_in_run_mode(scenario, run_mode: str) -> bool:
+    return run_mode in scenario.run_modes
+
+
+def _is_matrix_scenario(scenario) -> bool:
+    return (
+        scenario.storage.disk_count > 1
+        or scenario.storage.boot_mode != "bios"
+        or scenario.storage.disk_type != "virtio"
+        or scenario.name.startswith(("sys-", "lvmsys-", "cryptsys-"))
+    )
+
+
+@pytest.fixture
+def iso_path(request):
+    option = request.config.getoption("--iso")
+    if option:
+        return Path(option).resolve()
+    return None
 
 
 @pytest.fixture
@@ -31,6 +128,23 @@ def run_scenario(tmp_path):
     )
 
 
+@pytest.fixture
+def integration_runner(tmp_path, iso_path):
+    from alpine_tests.boot_media import BootMediaProvider
+    from alpine_tests.qemu import SubprocessQemuBackend
+    from alpine_tests.runner import ScenarioRunner
+
+    if iso_path is None:
+        pytest.skip("integration tests require --iso")
+
+    return ScenarioRunner(
+        tmp_path,
+        qemu_backend=SubprocessQemuBackend(),
+        boot_media_provider=BootMediaProvider(iso_path=iso_path),
+    )
+
+
+# Fixtures for the tests that have not moved to the harness yet.
 
 @pytest.fixture(scope='session')
 def iso_file(request):

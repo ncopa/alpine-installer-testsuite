@@ -1,8 +1,27 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .boot import iso_boot
-from .models import BootPhase, Resources, Scenario, SmokeLoginConfig
+from .models import (
+    BootPhase,
+    Resources,
+    Release,
+    Scenario,
+    SmokeLoginConfig,
+)
 from .storage import boot_media_only
+
+
+def scenarios_for_release(scenarios: list[Scenario], release: Release) -> list[Scenario]:
+    return [replace(scenario, release=release) for scenario in scenarios]
+
+
+def integration_scenarios(mode: str = "install") -> list[Scenario]:
+    """Every scenario that runs against a real ISO, for the given run mode."""
+    return [
+        *integration_boot_smoke_scenarios(),
+    ]
 
 
 def _iso_login(hostname: str = "localhost") -> SmokeLoginConfig:
@@ -23,6 +42,20 @@ def boot_smoke_scenarios() -> list[Scenario]:
             storage=boot_media_only(boot_mode=boot_mode),
             phases=(BootPhase(iso_boot(), _iso_login()),),
             resources=Resources(memory_mb=512, vcpus=1, timeout_seconds=30),
+            run_modes=("smoke", "install", "full"),
+        )
+        for boot_mode in ("bios", "uefi")
+    ]
+
+
+def integration_boot_smoke_scenarios() -> list[Scenario]:
+    return [
+        Scenario(
+            name=f"boot-smoke-{boot_mode}-integration",
+            tier="smoke",
+            storage=boot_media_only(boot_mode=boot_mode),
+            phases=(BootPhase(iso_boot(), _iso_login()),),
+            resources=Resources(memory_mb=512, vcpus=1, timeout_seconds=45),
             run_modes=("smoke", "install", "full"),
         )
         for boot_mode in ("bios", "uefi")

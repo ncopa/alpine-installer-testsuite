@@ -7,7 +7,7 @@ from .boot_media import BootMediaProvider
 from .machine import Machine
 from .models import BootPhase, ProvisionerConfig, Scenario
 from .provisioners import PROVISIONERS, Provisioner
-from .qemu import FakeQemuBackend, QemuBackend, build_qemu_launch_plan
+from .qemu import FakeQemuBackend, QemuBackend, build_qemu_launch_plan, qemu_program
 
 
 _ENOSPC_MARKER = "No space left on device"
@@ -20,6 +20,11 @@ class ScenarioFailure(Exception):
     def __init__(self, message: str, artifact_path: Path) -> None:
         super().__init__(message)
         self.artifact_path = artifact_path
+
+
+def required_host_tools(scenario: Scenario) -> tuple[str, ...]:
+    """Host programs the runner starts for this scenario."""
+    return (qemu_program(scenario.release.arch),)
 
 
 class ScenarioRunner:

@@ -1,2 +1,5 @@
 __pycache__
 *.iso
+LOCAL_CONTEXT.md
+.pytest-tmp*/
+.venv/
