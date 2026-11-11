@@ -1,7 +1,14 @@
 import libarchive
 import os
 import platform
+import sys
+from pathlib import Path
+
 import pytest
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 
 def pytest_addoption(parser):
     parser.addoption("--iso", action="store", help="iso image to test")
