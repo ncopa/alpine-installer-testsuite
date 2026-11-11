@@ -133,7 +133,7 @@ def build_qemu_launch_plan(scenario: Scenario, phase: BootPhase, boot_media: Res
     release = scenario.release
     boot_source = phase.boot_source
     resources = scenario.resources
-    accelerator = detect_accelerator()
+    accelerator = detect_accelerator(release.arch)
 
     args: list[str] = [
         "-nographic",
@@ -149,6 +149,17 @@ def build_qemu_launch_plan(scenario: Scenario, phase: BootPhase, boot_media: Res
 
     if boot_media.iso_image is not None and boot_source.disk_type is None:
         args.extend(["-cdrom", str(boot_media.iso_image.path)])
+
+    if boot_media.uboot_media is not None:
+        # QEMU's bundled OpenSBI starts the image's own S-mode U-Boot, which
+        # boots extlinux.conf from the virtio-mmio disk.
+        uboot = boot_media.uboot_media
+        args.extend([
+            "-bios", "default",
+            "-kernel", str(uboot.firmware_path),
+            "-drive", f"if=none,id=boot-media,format=raw,file={uboot.disk_path}",
+            "-device", "virtio-blk-device,drive=boot-media",
+        ])
 
     if boot_media.seed_iso is not None:
         args.extend(
@@ -166,7 +177,14 @@ def build_qemu_launch_plan(scenario: Scenario, phase: BootPhase, boot_media: Res
 
     if boot_media.ssh_access is not None:
         hostfwd = f"hostfwd=tcp:{boot_media.ssh_access.host}:{boot_media.ssh_access.port}-:22"
-        args.extend(["-nic", f"user,model=virtio-net-pci,{hostfwd}"])
+        if boot_media.uboot_media is not None:
+            # -nic creates no PCI NIC on the virt machine; use virtio-mmio.
+            args.extend([
+                "-netdev", f"user,id=net0,{hostfwd}",
+                "-device", "virtio-net-device,netdev=net0",
+            ])
+        else:
+            args.extend(["-nic", f"user,model=virtio-net-pci,{hostfwd}"])
 
     uefi_firmware = None
     if scenario.storage.boot_mode == "uefi":
@@ -234,10 +252,24 @@ def qemu_program(arch: str) -> str:
     return f"qemu-system-{_qemu_arch(arch)}"
 
 
-def detect_accelerator() -> str:
+_HOST_GUEST_ARCHES = {
+    "x86_64": ("x86_64", "x86", "i386"),
+    "amd64": ("x86_64", "x86", "i386"),
+    "aarch64": ("aarch64",),
+    "arm64": ("aarch64",),
+    "riscv64": ("riscv64",),
+}
+
+
+def detect_accelerator(arch: str | None = None) -> str:
     override = os.environ.get("ALPINE_TEST_ACCEL")
     if override:
         return override
+
+    if arch is not None:
+        host = platform.machine().lower()
+        if arch not in _HOST_GUEST_ARCHES.get(host, (host,)):
+            return "tcg"
 
     system = platform.system()
     if system == "Linux" and os.access("/dev/kvm", os.R_OK | os.W_OK):

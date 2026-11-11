@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import socket
 import subprocess
+import tarfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -47,16 +48,38 @@ class SshAccess:
 
 
 @dataclass(frozen=True)
+class UbootMedia:
+    """A disk image built from an alpine-uboot tarball and its U-Boot binary."""
+
+    disk_path: Path
+    firmware_path: Path
+
+
+# U-Boot build in the alpine-uboot tarball that QEMU's virt machine runs.
+UBOOT_QEMU_TARGETS = {"riscv64": "qemu-riscv64_smode"}
+
+# FAT32 partition start, in sectors, matching common SD card layouts.
+_UBOOT_PARTITION_START = 2048
+
+
+@dataclass(frozen=True)
 class ResolvedBootMedia:
     iso_image: IsoImage | None = None
     disk_images: tuple[DiskImage, ...] = ()
     seed_iso: SeedIso | None = None
     ssh_access: SshAccess | None = None
     alpine_conf_iso: IsoImage | None = None
+    uboot_media: UbootMedia | None = None
 
     def metadata(self) -> dict[str, object]:
         return {
             "iso_image": None if self.iso_image is None else {"path": str(self.iso_image.path)},
+            "uboot_media": None
+            if self.uboot_media is None
+            else {
+                "disk_path": str(self.uboot_media.disk_path),
+                "firmware_path": str(self.uboot_media.firmware_path),
+            },
             "alpine_conf_iso": None if self.alpine_conf_iso is None else {"path": str(self.alpine_conf_iso.path)},
             "disk_images": [
                 {"path": str(disk.path), "disk_type": disk.disk_type}
@@ -80,8 +103,12 @@ def required_media_tools(scenario: Scenario) -> tuple[str, ...]:
     if scenario.storage.disk_count and scenario.storage.data_filesystem is not None:
         tools.append(f"mkfs.{scenario.storage.data_filesystem}")
     for phase in scenario.phases:
+        uboot = phase.boot_source.kind == "uboot"
+        if uboot:
+            tools.extend(("sfdisk", "mkfs.vfat", "mcopy"))
         if isinstance(phase.config, TinyCloudConfig):
-            tools.append("xorriso")
+            if not uboot:
+                tools.append("xorriso")
             if phase.config.ssh_username is not None:
                 tools.extend(("ssh-keygen", "ssh"))
     return tuple(dict.fromkeys(tools))
@@ -103,16 +130,24 @@ class BootMediaProvider:
                 raise ValueError("iso boot source requires an ISO path")
             iso_image = IsoImage(path=self.iso_path.resolve())
 
+        tiny = config if isinstance(config, TinyCloudConfig) else None
+        uboot_media = None
+        ssh_access = None
+        if phase.boot_source.kind == "uboot":
+            if self.iso_path is None:
+                raise ValueError("uboot boot source requires an alpine-uboot image path")
+            uboot_media, ssh_access = self._materialize_uboot_media(machine, scenario, tiny)
+
         disk_images = tuple(
             self._materialize_disk_image(machine, name, scenario.storage.disk_type, scenario.storage.disk_size_mb, scenario.storage.data_filesystem)
             for name in scenario.storage.disk_names
         )
         seed_iso = None
-        ssh_access = None
-        if isinstance(config, TinyCloudConfig):
-            seed_iso, ssh_access = self._materialize_tiny_cloud_seed_iso(machine, config)
+        if tiny is not None and uboot_media is None:
+            seed_iso, ssh_access = self._materialize_tiny_cloud_seed_iso(machine, tiny)
         return ResolvedBootMedia(
             iso_image=iso_image,
+            uboot_media=uboot_media,
             disk_images=disk_images,
             seed_iso=seed_iso,
             ssh_access=ssh_access,
@@ -123,6 +158,66 @@ class BootMediaProvider:
                 else None
             ),
         )
+
+    def _materialize_uboot_media(
+        self, machine: Machine, scenario: Scenario, tiny: TinyCloudConfig | None,
+    ) -> tuple[UbootMedia, SshAccess | None]:
+        """Copy the tarball onto an MBR disk with one FAT32 partition, like an SD card.
+
+        For tiny-cloud scenarios, the partition also holds the seed and is
+        labelled CIDATA, so the boot media provides the tiny-cloud data.
+        """
+        target = UBOOT_QEMU_TARGETS.get(scenario.release.arch)
+        if target is None:
+            raise ValueError(f"no QEMU U-Boot target for {scenario.release.arch}")
+        media_dir = machine.runtime_path / "uboot-media"
+        disk_path = machine.runtime_path / "uboot-disk.img"
+        firmware_path = media_dir / "u-boot" / target / "u-boot.bin"
+        media = UbootMedia(disk_path=disk_path, firmware_path=firmware_path)
+        if disk_path.exists():
+            ssh_access = None
+            if tiny is not None and tiny.ssh_username is not None:
+                ssh_access = self._materialize_ssh_access(machine, tiny.ssh_username)
+            return media, ssh_access
+
+        media_dir.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(self.iso_path.resolve(), "r:*") as tar:
+            tar.extractall(media_dir, filter="data")
+        if not firmware_path.is_file():
+            raise FileNotFoundError(f"alpine-uboot image has no {firmware_path.relative_to(media_dir)}")
+        ssh_access = None
+        if tiny is not None:
+            ssh_access = self._write_tiny_cloud_seed(machine, tiny, media_dir)
+        label = "CIDATA" if tiny is not None else "ALPINE"
+
+        content_bytes = sum(f.stat().st_size for f in media_dir.rglob("*") if f.is_file())
+        disk_size_mb = max(256, content_bytes // (1024 * 1024) * 2 + 64)
+        offset = _UBOOT_PARTITION_START * 512
+        try:
+            with disk_path.open("wb") as handle:
+                handle.truncate(disk_size_mb * 1024 * 1024)
+            subprocess.run(
+                ["sfdisk", "--quiet", str(disk_path)],
+                input=f"label: dos\nstart={_UBOOT_PARTITION_START}, type=c, bootable\n",
+                check=True, capture_output=True, text=True,
+            )
+            subprocess.run(
+                ["mkfs.vfat", "-F", "32", "-n", label, "--offset", str(_UBOOT_PARTITION_START), str(disk_path)],
+                check=True, capture_output=True, text=True,
+            )
+            subprocess.run(
+                ["mcopy", "-s", "-i", f"{disk_path}@@{offset}",
+                 *sorted(str(entry) for entry in media_dir.iterdir()), "::"],
+                check=True, capture_output=True, text=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            _check_enospc(exc.stderr)
+            raise
+        except OSError as exc:
+            if exc.errno == 28:
+                raise RuntimeError(_ENOSPC_MARKER) from exc
+            raise
+        return media, ssh_access
 
     def _materialize_disk_image(self, machine: Machine, name: str, disk_type: str, disk_size_mb: int = 64, data_filesystem: str | None = None) -> DiskImage:
         path = machine.runtime_path / name

@@ -9,3 +9,7 @@ def iso_boot(identifier: str = "default", *, disk_type: str | None = None) -> Bo
 
 def disk_boot(identifier: str = "installed") -> BootSource:
     return BootSource(kind="disk", identifier=identifier)
+
+
+def uboot_boot(identifier: str = "default") -> BootSource:
+    return BootSource(kind="uboot", identifier=identifier)

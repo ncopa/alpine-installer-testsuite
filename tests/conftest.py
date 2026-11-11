@@ -10,7 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def pytest_addoption(parser):
-    parser.addoption("--iso", action="store", help="path to Alpine ISO image")
+    parser.addoption(
+        "--iso", "--image", action="store",
+        help="path to an Alpine ISO image or alpine-uboot tarball",
+    )
     parser.addoption("--alpine-conf-iso", action="store", help="optional ALPINECONF ISO with development scripts")
     parser.addoption(
         "--run-mode",
@@ -122,7 +125,7 @@ def _scenario_in_run_mode(scenario, run_mode: str) -> bool:
 def _is_matrix_scenario(scenario) -> bool:
     return (
         scenario.storage.disk_count > 1
-        or scenario.storage.boot_mode != "bios"
+        or scenario.storage.boot_mode not in ("bios", "uboot")
         or scenario.storage.disk_type != "virtio"
         or scenario.name.startswith(("sys-", "lvmsys-", "cryptsys-"))
     )
@@ -159,7 +162,7 @@ def integration_runner(tmp_path, iso_path, request):
     from alpine_tests.runner import ScenarioRunner
 
     if iso_path is None:
-        pytest.skip("integration tests require --iso")
+        pytest.skip("integration tests require --iso or --image")
 
     return ScenarioRunner(
         tmp_path,

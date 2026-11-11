@@ -6,23 +6,40 @@ from pathlib import Path
 from .models import Release, Scenario
 
 
-_ISO_NAME_RE = re.compile(r"^alpine-([a-z0-9_]+)-[^-]+-([a-z0-9_]+)\.iso$", re.IGNORECASE)
+_IMAGE_NAME_RE = re.compile(
+    r"^alpine-([a-z0-9_]+)-[^-]+-([a-z0-9_]+)\.(iso|tar\.gz)$", re.IGNORECASE,
+)
+
+# U-Boot boot scenarios are implemented for these architectures only.
+UBOOT_ARCHES = ("riscv64",)
 
 
 def parse_iso_release(iso_path: str | Path) -> Release:
     name = Path(iso_path).resolve().name
-    m = _ISO_NAME_RE.match(name)
+    m = _IMAGE_NAME_RE.match(name)
     if m:
-        return Release(flavor=m.group(1).lower(), arch=m.group(2).lower())
+        flavor, arch, suffix = (group.lower() for group in m.groups())
+        if suffix == "iso" or flavor == "uboot":
+            return Release(flavor=flavor, arch=arch)
     raise ValueError(
-        f"cannot read ISO flavor and architecture from {name!r}; "
+        f"cannot read image flavor and architecture from {name!r}; "
         "expected alpine-<flavor>-<version>-<arch>.iso "
+        "or alpine-uboot-<version>-<arch>.tar.gz "
         "(a symlink to the original filename also works)"
     )
 
 
 def unsupported_reason(scenario: Scenario) -> str | None:
     boot_sources = [phase.boot_source for phase in scenario.phases]
+    uboot_boot = any(source.kind == "uboot" for source in boot_sources)
+    if scenario.release.flavor == "uboot":
+        if not uboot_boot:
+            return "alpine-uboot images only support U-Boot boot scenarios"
+        if scenario.release.arch not in UBOOT_ARCHES:
+            return f"U-Boot boot scenarios currently support only {', '.join(UBOOT_ARCHES)}"
+        return None
+    if uboot_boot:
+        return "U-Boot boot scenarios require an alpine-uboot image"
     if scenario.release.arch not in ("x86", "i386", "x86_64"):
         return "integration harness currently supports only x86 and x86_64 ISOs"
     if scenario.required_flavor not in (None, scenario.release.flavor):

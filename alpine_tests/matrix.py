@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .boot import disk_boot, iso_boot
+from .boot import disk_boot, iso_boot, uboot_boot
 from .models import (
     BootPhase,
     Resources,
@@ -25,7 +25,7 @@ def scenarios_for_release(scenarios: list[Scenario], release: Release) -> list[S
 
 
 def integration_scenarios(mode: str = "install") -> list[Scenario]:
-    """Every scenario that runs against a real ISO, for the given run mode."""
+    """Every scenario that runs against a real image, for the given run mode."""
     return [
         *integration_boot_smoke_scenarios(mode),
         *integration_shell_command_scenarios(),
@@ -36,6 +36,8 @@ def integration_scenarios(mode: str = "install") -> list[Scenario]:
         *integration_tiny_cloud_scenarios(),
         *integration_tiny_cloud_ssh_scenarios(),
         *integration_xen_dom0_scenarios(),
+        *integration_uboot_smoke_scenarios(),
+        *integration_uboot_tiny_cloud_scenarios(),
     ]
 
 
@@ -101,6 +103,66 @@ def integration_shell_command_scenarios() -> list[Scenario]:
             )),),
             resources=Resources(memory_mb=512, vcpus=1, timeout_seconds=45),
             run_modes=("smoke", "install", "full"),
+        )
+    ]
+
+
+# Boot media is the first partition of the first virtio disk, and the kernel
+# modules come from the modloop on it.
+UBOOT_BOOT_CHECK = (
+    "grep -q ' /media/vda1 ' /proc/mounts"
+    " && test -e /media/vda1/apks/.boot_repository"
+    " && grep -q ' /.modloop ' /proc/mounts"
+    ' && case "$(uname -r)" in *-lts) echo UBOOT_BOOT_OK;; esac'
+)
+
+
+def integration_uboot_smoke_scenarios() -> list[Scenario]:
+    login = SmokeLoginConfig(
+        console_markers=("login:",),
+        login_user="root",
+        post_login_markers=("localhost:~#",),
+    )
+    return [
+        Scenario(
+            name="uboot-smoke",
+            tier="smoke",
+            storage=boot_media_only(boot_mode="uboot"),
+            phases=(BootPhase(uboot_boot(), ShellCommandConfig(
+                login=login,
+                shell_command=UBOOT_BOOT_CHECK,
+                shell_output_markers=("UBOOT_BOOT_OK",),
+            )),),
+            # Emulated with TCG on most hosts.
+            resources=Resources(memory_mb=1024, vcpus=2, timeout_seconds=300),
+            run_modes=("smoke", "install", "full"),
+        )
+    ]
+
+
+def integration_uboot_tiny_cloud_scenarios() -> list[Scenario]:
+    """Provision from tiny-cloud seed files on the CIDATA-labelled boot media."""
+    hostname = "uboot-tiny-cloud"
+    login = SmokeLoginConfig(
+        console_markers=("login:",),
+        login_user="root",
+        post_login_markers=(f"{hostname}:~#",),
+    )
+    return [
+        Scenario(
+            name="uboot-tiny-cloud-ssh",
+            tier="smoke",
+            storage=boot_media_only(boot_mode="uboot"),
+            phases=(BootPhase(uboot_boot(), TinyCloudConfig(
+                login=login,
+                hostname=hostname,
+                marker="UBOOT_TINY_CLOUD_OK",
+                ssh_username="alpine",
+                ssh_command="hostname; grep -o ' /media/vda1 vfat ' /proc/mounts",
+                ssh_output_markers=(hostname, " /media/vda1 vfat "),
+            )),),
+            resources=Resources(memory_mb=1024, vcpus=2, timeout_seconds=300),
+            run_modes=("install", "full"),
         )
     ]
 

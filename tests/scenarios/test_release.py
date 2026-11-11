@@ -32,7 +32,7 @@ def test_unsupported_architectures_have_explicit_skip_reason(arch):
 
 @pytest.mark.parametrize("name", ("alpine.iso", "renamed-xen.iso", "alpine-virt-x86_64.iso"))
 def test_unknown_iso_names_fail_instead_of_guessing(tmp_path, name):
-    with pytest.raises(ValueError, match="cannot read ISO flavor and architecture"):
+    with pytest.raises(ValueError, match="cannot read image flavor and architecture"):
         parse_iso_release(tmp_path / name)
 
 
