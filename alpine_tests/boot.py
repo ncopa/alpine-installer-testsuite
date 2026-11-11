@@ -3,8 +3,8 @@ from __future__ import annotations
 from .models import BootSource
 
 
-def iso_boot(identifier: str = "default") -> BootSource:
-    return BootSource(kind="iso", identifier=identifier)
+def iso_boot(identifier: str = "default", *, disk_type: str | None = None) -> BootSource:
+    return BootSource(kind="iso", identifier=identifier, disk_type=disk_type)
 
 
 def disk_boot(identifier: str = "installed") -> BootSource:

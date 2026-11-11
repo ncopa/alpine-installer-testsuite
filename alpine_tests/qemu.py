@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from pathlib import Path
 
-from .boot_media import ResolvedBootMedia
+from .boot_media import DiskImage, ResolvedBootMedia
 from .console import LiveConsoleSession, TranscriptConsoleSession
 from .models import BootPhase, Scenario
 
@@ -147,7 +147,7 @@ def build_qemu_launch_plan(scenario: Scenario, phase: BootPhase, boot_media: Res
         _machine_type(release.arch),
     ]
 
-    if boot_media.iso_image is not None:
+    if boot_media.iso_image is not None and boot_source.disk_type is None:
         args.extend(["-cdrom", str(boot_media.iso_image.path)])
 
     if boot_media.alpine_conf_iso is not None:
@@ -163,12 +163,15 @@ def build_qemu_launch_plan(scenario: Scenario, phase: BootPhase, boot_media: Res
         if boot_source.kind == "iso":
             args.extend(["-boot", "menu=on,splash-time=0"])
     elif boot_source.kind == "iso":
-        args.extend(["-boot", "d"])
+        args.extend(["-boot", "c" if boot_source.disk_type else "d"])
 
     usb_controller_added = False
-    for disk in boot_media.disk_images:
-        drive_id = disk.path.stem
-        drive_options = f"format=raw,file={disk.path}"
+    disks = [(disk, False) for disk in boot_media.disk_images]
+    if boot_media.iso_image is not None and boot_source.disk_type is not None:
+        disks.insert(0, (DiskImage(boot_media.iso_image.path, boot_source.disk_type), True))
+    for disk, snapshot in disks:
+        drive_id = "boot-media" if snapshot else disk.path.stem
+        drive_options = f"format=raw,file={disk.path}" + (",snapshot=on" if snapshot else "")
         if disk.disk_type in ("virtio", "ide"):
             args.extend(["-drive", f"if={disk.disk_type},{drive_options}"])
         elif disk.disk_type == "nvme":

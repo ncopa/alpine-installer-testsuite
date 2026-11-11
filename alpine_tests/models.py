@@ -44,6 +44,7 @@ class StorageLayout:
 class BootSource:
     kind: str
     identifier: str
+    disk_type: str | None = None
 
     @property
     def name(self) -> str:

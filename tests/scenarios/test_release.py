@@ -15,7 +15,7 @@ def test_iso_symlink_resolves_architecture_before_scenario_generation(tmp_path, 
     alias = tmp_path / "alpine.iso"
     alias.symlink_to(iso)
     release = parse_iso_release(alias)
-    scenarios = scenarios_for_release(integration_boot_smoke_scenarios(), release)
+    scenarios = scenarios_for_release(integration_boot_smoke_scenarios("smoke"), release)
     assert {s.release for s in scenarios} == {Release("virt", "x86")}
     assert all("virt-x86-" in s.id for s in scenarios)
     monkeypatch.setenv("ALPINE_TEST_ACCEL", "tcg")

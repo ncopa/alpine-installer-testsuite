@@ -25,7 +25,7 @@ def scenarios_for_release(scenarios: list[Scenario], release: Release) -> list[S
 def integration_scenarios(mode: str = "install") -> list[Scenario]:
     """Every scenario that runs against a real ISO, for the given run mode."""
     return [
-        *integration_boot_smoke_scenarios(),
+        *integration_boot_smoke_scenarios(mode),
         *integration_shell_command_scenarios(),
         *integration_setup_alpine_scenarios(),
         *integration_setup_alpine_diskless_scenarios(mode),
@@ -58,8 +58,8 @@ def boot_smoke_scenarios() -> list[Scenario]:
     ]
 
 
-def integration_boot_smoke_scenarios() -> list[Scenario]:
-    return [
+def integration_boot_smoke_scenarios(mode: str = "install") -> list[Scenario]:
+    scenarios = [
         Scenario(
             name=f"boot-smoke-{boot_mode}-integration",
             tier="smoke",
@@ -70,6 +70,17 @@ def integration_boot_smoke_scenarios() -> list[Scenario]:
         )
         for boot_mode in ("bios", "uefi")
     ]
+    if mode == "full":
+        for scenario in tuple(scenarios):
+            for disk_type in ("virtio", "ide", "nvme", "usb"):
+                scenarios.append(replace(
+                    scenario,
+                    name=f"boot-{disk_type}-{scenario.storage.boot_mode}",
+                    tier="matrix",
+                    phases=(BootPhase(iso_boot(disk_type, disk_type=disk_type), _iso_login()),),
+                    run_modes=("full",),
+                ))
+    return scenarios
 
 
 def integration_shell_command_scenarios() -> list[Scenario]:
@@ -277,9 +288,16 @@ def _disk_device_names(disk_type: str, disk_count: int) -> str:
 
 
 def integration_setup_alpine_sys_scenarios(mode: str = "install") -> list[Scenario]:
+    curated = _curated_sys_install_scenarios()
     if mode == "smoke":
         return []
-    return _curated_sys_install_scenarios()
+    if mode == "install":
+        return curated
+    if mode == "full":
+        return _dedupe_sys_install_scenarios(
+            curated + _extended_sys_install_scenarios() + integration_setup_alpine_sys_parity_scenarios()
+        )
+    raise ValueError(f"unknown sys install mode: {mode}")
 
 
 def _curated_sys_install_scenarios() -> list[Scenario]:
@@ -295,3 +313,106 @@ def _curated_sys_install_scenarios() -> list[Scenario]:
         _sys_install_scenario("sys-ext4-nvme-bios", disk_mode="sys", rootfs="ext4", disk_type="nvme"),
         _sys_install_scenario("sys-ext4-usb-bios", disk_mode="sys", rootfs="ext4", disk_type="usb"),
     ]
+
+
+def _extended_sys_install_scenarios() -> list[Scenario]:
+    return [
+        _sys_install_scenario(
+            "sys-ext4-usb-gpt-bios",
+            disk_mode="sys",
+            rootfs="ext4",
+            disk_type="usb",
+            disk_label="gpt",
+            tier="matrix",
+            run_modes=("full",),
+        ),
+        _sys_install_scenario(
+            "sys-ext4-usb-uefi",
+            disk_mode="sys",
+            rootfs="ext4",
+            boot_mode="uefi",
+            disk_type="usb",
+            tier="matrix",
+            run_modes=("full",),
+        ),
+        _sys_install_scenario(
+            "sys-ext4-usb-raid1",
+            disk_mode="sys",
+            rootfs="ext4",
+            disk_type="usb",
+            disk_count=2,
+            tier="matrix",
+            run_modes=("full",),
+        ),
+    ]
+
+
+def integration_setup_alpine_sys_parity_scenarios() -> list[Scenario]:
+    scenarios = []
+    for rootfs in ("ext4", "xfs", "btrfs"):
+        for boot_mode in ("bios", "uefi"):
+            for disk_mode in ("sys", "lvmsys", "cryptsys"):
+                for disk_count in (1, 2):
+                    for disk_type in ("virtio", "ide", "nvme"):
+                        for disk_label in (None, "gpt"):
+                            name = _sys_install_parity_name(
+                                disk_mode=disk_mode,
+                                rootfs=rootfs,
+                                boot_mode=boot_mode,
+                                disk_type=disk_type,
+                                disk_count=disk_count,
+                                disk_label=disk_label,
+                            )
+                            scenarios.append(
+                                _sys_install_scenario(
+                                    name,
+                                    disk_mode=disk_mode,
+                                    rootfs=rootfs,
+                                    boot_mode=boot_mode,
+                                    disk_count=disk_count,
+                                    disk_type=disk_type,
+                                    timeout=300,
+                                    encryption_password="test1234" if disk_mode == "cryptsys" else None,
+                                    boot_passphrase="test1234" if disk_mode == "cryptsys" else None,
+                                    disk_label=disk_label,
+                                    tier="matrix",
+                                    run_modes=("full",),
+                                )
+                            )
+    return scenarios
+
+
+def _dedupe_sys_install_scenarios(scenarios: list[Scenario]) -> list[Scenario]:
+    deduped = []
+    seen = set()
+    for scenario in scenarios:
+        key = _sys_install_key(scenario)
+        if key in seen:
+            continue
+        deduped.append(scenario)
+        seen.add(key)
+    return deduped
+
+
+def _sys_install_key(scenario: Scenario) -> tuple[str, str, str, int, str, str | None]:
+    installer = scenario.phases[0].config
+    return (
+        installer.disk_mode,
+        installer.rootfs,
+        scenario.storage.boot_mode,
+        scenario.storage.disk_count,
+        scenario.storage.disk_type,
+        installer.disk_label,
+    )
+
+
+def _sys_install_parity_name(
+    disk_mode: str,
+    rootfs: str,
+    boot_mode: str,
+    disk_type: str,
+    disk_count: int,
+    disk_label: str | None,
+) -> str:
+    label = "-gpt" if disk_label == "gpt" else ""
+    return f"{disk_mode}-{rootfs}-{boot_mode}-{disk_type}-disks{disk_count}{label}"
