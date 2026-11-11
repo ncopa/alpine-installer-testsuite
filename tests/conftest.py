@@ -15,6 +15,23 @@ def pytest_addoption(parser):
     parser.addoption("--alpine-conf-iso", action="store", help='optional iso image with alpine-conf')
 
 
+@pytest.fixture
+def run_scenario(tmp_path):
+    from alpine_tests.boot_media import BootMediaProvider
+    from alpine_tests.qemu import FakeQemuBackend
+    from alpine_tests.runner import ScenarioRunner
+
+    fake_iso = tmp_path / "alpine-test.iso"
+    fake_iso.write_bytes(b"test iso\n")
+
+    return ScenarioRunner(
+        tmp_path,
+        qemu_backend=FakeQemuBackend(),
+        boot_media_provider=BootMediaProvider(iso_path=fake_iso),
+    )
+
+
+
 @pytest.fixture(scope='session')
 def iso_file(request):
     return os.path.realpath(request.config.getoption("--iso"))
