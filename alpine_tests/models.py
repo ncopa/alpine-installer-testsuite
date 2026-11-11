@@ -50,6 +50,13 @@ class BootSource:
 
 
 @dataclass(frozen=True)
+class ShellCheck:
+    name: str
+    command: str
+    output_markers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class SmokeLoginConfig:
     boot_prompt_markers: tuple[str, ...] = ()
     console_markers: tuple[str, ...] = ()
@@ -57,9 +64,17 @@ class SmokeLoginConfig:
     password: str | None = None
     boot_passphrase: str | None = None
     post_login_markers: tuple[str, ...] = ()
+    shell_checks: tuple[ShellCheck, ...] = ()
 
 
-ProvisionerConfig = SmokeLoginConfig
+@dataclass(frozen=True)
+class ShellCommandConfig:
+    login: SmokeLoginConfig
+    shell_command: str
+    shell_output_markers: tuple[str, ...] = ()
+
+
+ProvisionerConfig = SmokeLoginConfig | ShellCommandConfig
 
 
 @dataclass(frozen=True)

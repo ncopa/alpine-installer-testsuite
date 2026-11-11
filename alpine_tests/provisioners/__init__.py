@@ -7,9 +7,11 @@ from ..machine import Machine
 from ..models import (
     ProvisionerConfig,
     Scenario,
+    ShellCommandConfig,
     SmokeLoginConfig,
 )
 from .interactive import ProvisionerResult
+from .shell_command import ShellCommandProvisioner
 from .smoke_login import SmokeLoginProvisioner
 
 
@@ -25,4 +27,5 @@ class Provisioner(Protocol):
 # The configuration type of a boot phase selects its provisioner.
 PROVISIONERS: dict[type, Provisioner] = {
     SmokeLoginConfig: SmokeLoginProvisioner(),
+    ShellCommandConfig: ShellCommandProvisioner(),
 }

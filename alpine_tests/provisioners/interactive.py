@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from uuid import uuid4
 
 from ..console import ConsoleSession
 from ..machine import Machine
@@ -11,6 +12,42 @@ from ..models import Scenario, SmokeLoginConfig
 class ProvisionerResult:
     # The guest was asked to power off, so the runner waits for QEMU to exit.
     shutdown_requested: bool = False
+
+
+def run_shell_command(
+    console: ConsoleSession,
+    command: str,
+    output_markers: tuple[str, ...],
+    prompt_markers: tuple[str, ...],
+    timeout: int,
+) -> str:
+    # Split each delimiter so terminal echo cannot imitate command output.
+    token = uuid4().hex
+    begin = f"__AIT_{token}_BEGIN__"
+    success = f"__AIT_{token}_OK__"
+    failure = f"__AIT_{token}_FAIL__"
+    offset = len(console.read())
+    console.sendline(
+        f"printf '\\n%s%s\\n' __AIT_ {token}_BEGIN__; "
+        f"( {command} ); status=$?; "
+        f'if [ "$status" -eq 0 ]; then '
+        f"printf '\\n%s%s\\n' __AIT_ {token}_OK__; "
+        f"else printf '\\n%s%s\\n' __AIT_ {token}_FAIL__; fi"
+    )
+    start = console.expect_after((begin,), from_offset=offset, timeout=timeout)
+    output_start = start.offset + len(start.pattern)
+    end = console.expect_after((success, failure), from_offset=output_start, timeout=timeout)
+    output = console.read()[output_start:end.offset]
+    if end.pattern == failure:
+        raise RuntimeError(f"shell command failed: {command}\n{output}")
+    for marker in output_markers:
+        if marker not in output:
+            raise TimeoutError(f"missing shell output marker: {marker}\n{output}")
+    if prompt_markers:
+        console.expect_after(
+            prompt_markers, from_offset=end.offset + len(end.pattern), timeout=timeout,
+        )
+    return output
 
 
 def login_to_shell(
@@ -74,3 +111,13 @@ def login_to_shell(
             )
 
         machine.record_event(f"console:post-login-matched:{login_match.pattern}")
+
+    for check in login.shell_checks:
+        machine.record_event(f"console:sendline:check-{check.name}")
+        run_shell_command(
+            console, check.command, check.output_markers,
+            login.post_login_markers or login.console_markers,
+            scenario.resources.timeout_seconds,
+        )
+        for marker in check.output_markers:
+            machine.record_event(f"console:check-matched:{check.name}:{marker}")

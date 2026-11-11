@@ -8,6 +8,7 @@ from .models import (
     Resources,
     Release,
     Scenario,
+    ShellCommandConfig,
     SmokeLoginConfig,
 )
 from .storage import boot_media_only
@@ -21,6 +22,7 @@ def integration_scenarios(mode: str = "install") -> list[Scenario]:
     """Every scenario that runs against a real ISO, for the given run mode."""
     return [
         *integration_boot_smoke_scenarios(),
+        *integration_shell_command_scenarios(),
     ]
 
 
@@ -59,4 +61,21 @@ def integration_boot_smoke_scenarios() -> list[Scenario]:
             run_modes=("smoke", "install", "full"),
         )
         for boot_mode in ("bios", "uefi")
+    ]
+
+
+def integration_shell_command_scenarios() -> list[Scenario]:
+    return [
+        Scenario(
+            name="shell-command-bios-integration",
+            tier="smoke",
+            storage=boot_media_only(boot_mode="bios"),
+            phases=(BootPhase(iso_boot(), ShellCommandConfig(
+                login=_iso_login(),
+                shell_command='case "$(cat /etc/alpine-release)" in 3.*) echo ALPINE_3_OK;; esac',
+                shell_output_markers=("ALPINE_3_OK",),
+            )),),
+            resources=Resources(memory_mb=512, vcpus=1, timeout_seconds=45),
+            run_modes=("smoke", "install", "full"),
+        )
     ]
