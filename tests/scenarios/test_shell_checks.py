@@ -1,4 +1,5 @@
 import subprocess
+from dataclasses import replace
 
 import pytest
 
@@ -8,9 +9,11 @@ from alpine_tests.machine import Machine
 from alpine_tests.matrix import (
     integration_boot_smoke_scenarios,
     integration_shell_command_scenarios,
+    integration_tiny_cloud_scenarios,
 )
 from alpine_tests.provisioners.interactive import run_shell_command
 from alpine_tests.provisioners.shell_command import ShellCommandProvisioner
+from alpine_tests.provisioners.tiny_cloud import TinyCloudProvisioner
 from alpine_tests.qemu import FakeQemuBackend
 from alpine_tests.runner import ScenarioFailure, ScenarioRunner
 
@@ -74,12 +77,18 @@ def test_command_accepts_real_output_and_completion():
     assert output.strip() == "FIRST\nSECOND"
 
 
-@pytest.mark.parametrize("kind", ("release",))
+@pytest.mark.parametrize("kind", ("release", "tiny-cloud"))
 def test_provisioner_rejects_echo_only_console(tmp_path, kind):
     if kind == "release":
         scenario = integration_shell_command_scenarios()[0]
         config = scenario.phases[0].config
         provision = ShellCommandProvisioner().run
+    else:
+        scenario = integration_tiny_cloud_scenarios()[0]
+        config = scenario.phases[0].config
+        # Let login succeed so the test reaches the provisioning checks.
+        config = replace(config, login=replace(config.login, post_login_markers=("localhost:~#",)))
+        provision = TinyCloudProvisioner().run
     machine = Machine(scenario, tmp_path)
     machine.prepare()
     with pytest.raises(TimeoutError):

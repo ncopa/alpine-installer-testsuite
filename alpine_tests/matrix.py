@@ -14,6 +14,7 @@ from .models import (
     ShellCommandConfig,
     SmokeLoginConfig,
     StorageLayout,
+    TinyCloudConfig,
 )
 from .storage import boot_media_only
 
@@ -31,6 +32,8 @@ def integration_scenarios(mode: str = "install") -> list[Scenario]:
         *integration_setup_alpine_diskless_scenarios(mode),
         *integration_setup_bootable_scenarios(mode),
         *integration_setup_alpine_sys_scenarios(mode),
+        *integration_tiny_cloud_scenarios(),
+        *integration_tiny_cloud_ssh_scenarios(),
     ]
 
 
@@ -166,6 +169,43 @@ def integration_setup_alpine_diskless_scenarios(mode: str = "install") -> list[S
                     ),
                 ))
     return scenarios
+
+
+def integration_tiny_cloud_scenarios() -> list[Scenario]:
+    return [
+        Scenario(
+            name="tiny-cloud-bios-integration",
+            tier="smoke",
+            storage=boot_media_only(boot_mode="bios"),
+            phases=(BootPhase(iso_boot(), TinyCloudConfig(
+                login=_iso_login("tiny-cloud-smoke"),
+                hostname="tiny-cloud-smoke",
+                marker="TINY_CLOUD_OK",
+            )),),
+            resources=Resources(memory_mb=512, vcpus=1, timeout_seconds=45),
+            run_modes=("full",),
+        )
+    ]
+
+
+def integration_tiny_cloud_ssh_scenarios() -> list[Scenario]:
+    return [
+        Scenario(
+            name="tiny-cloud-ssh-bios-integration",
+            tier="smoke",
+            storage=boot_media_only(boot_mode="bios"),
+            phases=(BootPhase(iso_boot(), TinyCloudConfig(
+                login=_iso_login("tiny-cloud-ssh"),
+                hostname="tiny-cloud-ssh",
+                marker="TINY_CLOUD_SSH_OK",
+                ssh_username="alpine",
+                ssh_command="hostname",
+                ssh_output_markers=("tiny-cloud-ssh",),
+            )),),
+            resources=Resources(memory_mb=512, vcpus=1, timeout_seconds=60),
+            run_modes=("full",),
+        )
+    ]
 
 
 def integration_setup_bootable_scenarios(mode: str = "install") -> list[Scenario]:

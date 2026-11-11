@@ -11,12 +11,14 @@ from ..models import (
     SetupBootableConfig,
     ShellCommandConfig,
     SmokeLoginConfig,
+    TinyCloudConfig,
 )
 from .interactive import ProvisionerResult
 from .setup_alpine import SetupAlpineProvisioner
 from .setup_bootable import SetupBootableProvisioner
 from .shell_command import ShellCommandProvisioner
 from .smoke_login import SmokeLoginProvisioner
+from .tiny_cloud import TinyCloudProvisioner
 
 
 class Provisioner(Protocol):
@@ -34,4 +36,5 @@ PROVISIONERS: dict[type, Provisioner] = {
     ShellCommandConfig: ShellCommandProvisioner(),
     SetupAlpineConfig: SetupAlpineProvisioner(),
     SetupBootableConfig: SetupBootableProvisioner(),
+    TinyCloudConfig: TinyCloudProvisioner(),
 }

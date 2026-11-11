@@ -150,11 +150,23 @@ def build_qemu_launch_plan(scenario: Scenario, phase: BootPhase, boot_media: Res
     if boot_media.iso_image is not None and boot_source.disk_type is None:
         args.extend(["-cdrom", str(boot_media.iso_image.path)])
 
+    if boot_media.seed_iso is not None:
+        args.extend(
+            [
+                "-drive",
+                f"media=cdrom,readonly=on,file={boot_media.seed_iso.path}",
+            ]
+        )
+
     if boot_media.alpine_conf_iso is not None:
         args.extend([
             "-drive",
             f"media=cdrom,readonly=on,file={boot_media.alpine_conf_iso.path}",
         ])
+
+    if boot_media.ssh_access is not None:
+        hostfwd = f"hostfwd=tcp:{boot_media.ssh_access.host}:{boot_media.ssh_access.port}-:22"
+        args.extend(["-nic", f"user,model=virtio-net-pci,{hostfwd}"])
 
     uefi_firmware = None
     if scenario.storage.boot_mode == "uefi":

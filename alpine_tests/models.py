@@ -108,7 +108,17 @@ class SetupBootableConfig:
     console_device: str = "ttyS0"
 
 
-ProvisionerConfig = SmokeLoginConfig | ShellCommandConfig | SetupAlpineConfig | SetupBootableConfig
+@dataclass(frozen=True)
+class TinyCloudConfig:
+    login: SmokeLoginConfig
+    hostname: str
+    marker: str
+    ssh_username: str | None = None
+    ssh_command: str | None = None
+    ssh_output_markers: tuple[str, ...] = ()
+
+
+ProvisionerConfig = SmokeLoginConfig | ShellCommandConfig | SetupAlpineConfig | SetupBootableConfig | TinyCloudConfig
 
 
 @dataclass(frozen=True)
