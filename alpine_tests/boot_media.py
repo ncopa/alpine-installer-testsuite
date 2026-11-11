@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -37,6 +38,14 @@ class ResolvedBootMedia:
         }
 
 
+def required_media_tools(scenario: Scenario) -> tuple[str, ...]:
+    """Host programs needed to build this scenario's boot media."""
+    tools: list[str] = []
+    if scenario.storage.disk_count and scenario.storage.data_filesystem is not None:
+        tools.append(f"mkfs.{scenario.storage.data_filesystem}")
+    return tuple(dict.fromkeys(tools))
+
+
 class BootMediaProvider:
     def __init__(self, iso_path: str | os.PathLike[str] | None = None):
         self.iso_path = None if iso_path is None else Path(iso_path)
@@ -49,7 +58,7 @@ class BootMediaProvider:
             iso_image = IsoImage(path=self.iso_path.resolve())
 
         disk_images = tuple(
-            self._materialize_disk_image(machine, name, scenario.storage.disk_type, scenario.storage.disk_size_mb)
+            self._materialize_disk_image(machine, name, scenario.storage.disk_type, scenario.storage.disk_size_mb, scenario.storage.data_filesystem)
             for name in scenario.storage.disk_names
         )
         return ResolvedBootMedia(
@@ -57,7 +66,7 @@ class BootMediaProvider:
             disk_images=disk_images,
         )
 
-    def _materialize_disk_image(self, machine: Machine, name: str, disk_type: str, disk_size_mb: int = 64) -> DiskImage:
+    def _materialize_disk_image(self, machine: Machine, name: str, disk_type: str, disk_size_mb: int = 64, data_filesystem: str | None = None) -> DiskImage:
         path = machine.runtime_path / name
         if not path.exists():
             try:
@@ -68,4 +77,12 @@ class BootMediaProvider:
                 if exc.errno == 28:
                     raise RuntimeError("No space left on device") from exc
                 raise
+            if data_filesystem is not None:
+                if data_filesystem not in ("vfat", "ext4"):
+                    raise ValueError(f"unsupported data filesystem: {data_filesystem}")
+                label_option = "-n" if data_filesystem == "vfat" else "-L"
+                subprocess.run(
+                    [f"mkfs.{data_filesystem}", label_option, "APKOVL", str(path)],
+                    check=True, capture_output=True, text=True,
+                )
         return DiskImage(path=path, disk_type=disk_type)

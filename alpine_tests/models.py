@@ -33,6 +33,7 @@ class StorageLayout:
     boot_mode: str = "bios"
     rootfs: str | None = None
     encrypted: bool = False
+    data_filesystem: str | None = None
 
     @property
     def disk_names(self) -> tuple[str, ...]:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from .boot_media import BootMediaProvider
+from .boot_media import BootMediaProvider, required_media_tools
 from .machine import Machine
 from .models import BootPhase, ProvisionerConfig, Scenario
 from .provisioners import PROVISIONERS, Provisioner
@@ -24,7 +24,7 @@ class ScenarioFailure(Exception):
 
 def required_host_tools(scenario: Scenario) -> tuple[str, ...]:
     """Host programs the runner starts for this scenario."""
-    return (qemu_program(scenario.release.arch),)
+    return (qemu_program(scenario.release.arch), *required_media_tools(scenario))
 
 
 class ScenarioRunner:
