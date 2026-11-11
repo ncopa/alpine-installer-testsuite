@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import platform
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Release:
+    flavor: str = ""
+    arch: str = platform.machine()
+
+    @property
+    def name(self) -> str:
+        if self.flavor:
+            return f"{self.flavor}-{self.arch}"
+        return self.arch
+
+
+@dataclass(frozen=True)
+class Resources:
+    memory_mb: int = 512
+    vcpus: int = 1
+    timeout_seconds: int = 60
+    concurrency_cost: int = 1
+
+
+@dataclass(frozen=True)
+class StorageLayout:
+    disk_count: int = 0
+    disk_type: str = "virtio"
+    disk_size_mb: int = 64
+    boot_mode: str = "bios"
+    rootfs: str | None = None
+    encrypted: bool = False
+
+    @property
+    def disk_names(self) -> tuple[str, ...]:
+        return tuple(f"disk{index}.img" for index in range(self.disk_count))
+
+
+@dataclass(frozen=True)
+class BootSource:
+    kind: str
+    identifier: str
+
+    @property
+    def name(self) -> str:
+        return f"{self.kind}-{self.identifier}"
+
+
+@dataclass(frozen=True)
+class SmokeLoginConfig:
+    boot_prompt_markers: tuple[str, ...] = ()
+    console_markers: tuple[str, ...] = ()
+    login_user: str | None = None
+    password: str | None = None
+    boot_passphrase: str | None = None
+    post_login_markers: tuple[str, ...] = ()
+
+
+ProvisionerConfig = SmokeLoginConfig
+
+
+@dataclass(frozen=True)
+class BootPhase:
+    """One boot of the machine: what it boots from and what drives the guest."""
+
+    boot_source: BootSource
+    config: ProvisionerConfig
+
+
+@dataclass(frozen=True)
+class Scenario:
+    name: str
+    tier: str
+    storage: StorageLayout
+    phases: tuple[BootPhase, ...]
+    release: Release = field(default_factory=Release)
+    resources: Resources = field(default_factory=Resources)
+    run_modes: tuple[str, ...] = ("install", "full")
+
+    @property
+    def id(self) -> str:
+        return f"{self.release.name}-{self.name}"
+
+    def artifact_path(self, root: Path) -> Path:
+        return root / self.id
+
+    def __str__(self) -> str:
+        return self.id
