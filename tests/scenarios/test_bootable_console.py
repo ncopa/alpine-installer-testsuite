@@ -19,6 +19,9 @@ def test_bios_console_edit_preserves_boot_arguments(tmp_path, monkeypatch, argum
 
     def run_command(machine, console, scenario, bootable, command, event):
         if command.startswith('sed '):
+            # Run the guest's edit with a backup suffix understood by both
+            # BSD sed and BusyBox sed. The backup stays in tmp_path.
+            command = command.replace('sed -i ', 'sed -i.bak ', 1)
             command = command.replace('/mnt/boot/syslinux/syslinux.cfg', str(config))
             subprocess.run(['sh', '-c', command], check=True, capture_output=True)
 
