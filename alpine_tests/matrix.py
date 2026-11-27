@@ -332,6 +332,7 @@ def _sys_install_scenario(
     disk_label: str | None = None,
     tier: str = "install",
     run_modes: tuple[str, ...] = ("install", "full"),
+    setup_udev: bool = False,
 ) -> Scenario:
     shell_checks = [ShellCheck(name="rootfs", command="awk '$2 == \"/\" { print $3 }' /proc/mounts", output_markers=(rootfs,))]
     shell_checks.extend((
@@ -346,6 +347,32 @@ def _sys_install_scenario(
     ))
     if disk_mode == "lvmsys":
         shell_checks.append(ShellCheck(name="lvm-root", command="awk '$2 == \"/\" { print $1 }' /proc/mounts", output_markers=("lv_root",)))
+    if setup_udev:
+        root_device = """root=$(awk '$5 == "/" { print "/sys/dev/block/" $3 }' /proc/self/mountinfo)"""
+        shell_checks.append(ShellCheck("udev", "rc-service udev status", ("started",)))
+        if disk_mode == "lvmsys":
+            shell_checks.append(ShellCheck(
+                "lvm-device-nodes",
+                "test -b /dev/mapper/vg0-lv_root && test -b /dev/vg0/lv_root",
+                (),
+            ))
+        if disk_mode == "cryptsys":
+            shell_checks.append(ShellCheck(
+                "encrypted-root",
+                root_device + " && test -b /dev/mapper/root"
+                " && grep -qs '^CRYPT-LUKS' \"$root\"/dm/uuid \"$root\"/slaves/*/dm/uuid",
+                (),
+            ))
+        if disk_count == 2 and disk_mode == "sys":
+            shell_checks.append(ShellCheck(
+                "raid1-root",
+                root_device + ' && test "$(cat "$root/md/level")" = raid1'
+                ' && test "$(cat "$root/md/raid_disks")" = 2'
+                # The second member may still be recovering when login becomes available.
+                """ && timeout 30 sh -c 'while [ "$(cat "$1/degraded")" != 0 ]; do sleep 1; done' sh "$root/md" """
+                "|| { cat /proc/mdstat; exit 1; }",
+                (),
+            ))
     if disk_count > 1:
         shell_checks.append(ShellCheck(name="raid1", command="cat /proc/mdstat", output_markers=("raid1",)))
     disk_login_pw = SmokeLoginConfig(
@@ -368,6 +395,7 @@ def _sys_install_scenario(
         disk_label=disk_label,
         encryption_password=encryption_password,
         retry_encryption_confirmation=encryption_password is not None,
+        setup_udev=setup_udev,
     )
     return Scenario(
         name=name,
@@ -417,11 +445,38 @@ def _curated_sys_install_scenarios() -> list[Scenario]:
         _sys_install_scenario("sys-ext4-gpt-bios", disk_mode="sys", rootfs="ext4", disk_label="gpt"),
         _sys_install_scenario("sys-ext4-nvme-bios", disk_mode="sys", rootfs="ext4", disk_type="nvme"),
         _sys_install_scenario("sys-ext4-usb-bios", disk_mode="sys", rootfs="ext4", disk_type="usb"),
+        _sys_install_scenario("sys-ext4-bios-udev", disk_mode="sys", setup_udev=True),
+        _sys_install_scenario("lvmsys-ext4-bios-udev", disk_mode="lvmsys", setup_udev=True),
     ]
 
 
 def _extended_sys_install_scenarios() -> list[Scenario]:
     return [
+        _sys_install_scenario(
+            "cryptsys-ext4-bios-udev",
+            disk_mode="cryptsys",
+            encryption_password="test1234",
+            boot_passphrase="test1234",
+            setup_udev=True,
+            tier="matrix",
+            run_modes=("full",),
+        ),
+        _sys_install_scenario(
+            "sys-ext4-raid1-udev",
+            disk_mode="sys",
+            disk_count=2,
+            setup_udev=True,
+            tier="matrix",
+            run_modes=("full",),
+        ),
+        _sys_install_scenario(
+            "sys-btrfs-bios-udev",
+            disk_mode="sys",
+            rootfs="btrfs",
+            setup_udev=True,
+            tier="matrix",
+            run_modes=("full",),
+        ),
         _sys_install_scenario(
             "sys-ext4-usb-gpt-bios",
             disk_mode="sys",
@@ -499,7 +554,7 @@ def _dedupe_sys_install_scenarios(scenarios: list[Scenario]) -> list[Scenario]:
     return deduped
 
 
-def _sys_install_key(scenario: Scenario) -> tuple[str, str, str, int, str, str | None]:
+def _sys_install_key(scenario: Scenario) -> tuple[str, str, str, int, str, str | None, bool]:
     installer = scenario.phases[0].config
     return (
         installer.disk_mode,
@@ -508,6 +563,7 @@ def _sys_install_key(scenario: Scenario) -> tuple[str, str, str, int, str, str |
         scenario.storage.disk_count,
         scenario.storage.disk_type,
         installer.disk_label,
+        installer.setup_udev,
     )
 
 

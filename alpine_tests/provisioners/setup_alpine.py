@@ -51,7 +51,18 @@ class SetupAlpineProvisioner:
             )
             machine.record_event("console:disklabel-exported")
 
-        console.sendline("setup-alpine")
+        if installer.setup_udev:
+            machine.record_event("console:sendline:setup-devd-udev")
+            run_shell_command(
+                console,
+                # Use a temporary DHCP lease so setup-alpine configures the interface itself.
+                "ip link set eth0 up && udhcpc -n -q -i eth0 && setup-apkrepos -1 && setup-devd udev"
+                " && ip link set eth0 down && ip addr flush dev eth0",
+                (), installer.login.post_login_markers, scenario.resources.timeout_seconds,
+            )
+
+        # The shell installer bootstraps with mdev, then switches to DEVDOPTS.
+        console.sendline("DEVDOPTS=udev setup-alpine" if installer.setup_udev else "setup-alpine")
         machine.record_event("console:sendline:setup-alpine")
 
         first_prompt = console.expect(

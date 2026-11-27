@@ -46,11 +46,16 @@ pytest -q --basetemp "$PWD/.pytest-tmp" \
 | Run mode | ISO coverage |
 | --- | --- |
 | `smoke` | BIOS and UEFI boot, root login, and a BIOS shell command. |
-| `install` (default) | Smoke checks, setup-alpine prompts, diskless persistence, setup-bootable, and 10 representative sys-installs. |
-| `full` | All install checks. Expands coverage to 10 boot-media, 220 sys-install, 16 diskless, and 8 setup-bootable cases. Adds tiny-cloud and Xen checks for compatible images. |
+| `install` (default) | Smoke checks, setup-alpine prompts, diskless persistence, setup-bootable, and 12 representative sys-installs. |
+| `full` | All install checks. Expands coverage to 10 boot-media, 225 sys-install, 16 diskless, and 8 setup-bootable cases. Adds tiny-cloud and Xen checks for compatible images. |
 
 Sys-install cases check the filesystem and user account after reboot, then
-shut down with `doas`. Diskless and setup-bootable cases check that saved
+shut down with `doas`. The `-udev` cases run `setup-devd udev` before
+`setup-alpine` and check that udev runs after reboot. The LVM case also
+checks the root volume's block device paths under `/dev/mapper` and `/dev/vg0`.
+Full mode also checks a LUKS-backed root, a two-member mdadm RAID1 root,
+and a Btrfs root with udev.
+Diskless and setup-bootable cases check that saved
 settings survive a reboot. Xen checks create and list a PV domain on the
 live ISO. Xen disk scenarios use IDE.
 

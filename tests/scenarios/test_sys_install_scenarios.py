@@ -16,6 +16,8 @@ def test_sys_install_disk_type_scenarios_use_expected_installer_devices():
         "sys-ext4-gpt-bios",
         "sys-ext4-nvme-bios",
         "sys-ext4-usb-bios",
+        "sys-ext4-bios-udev",
+        "lvmsys-ext4-bios-udev",
     }
     assert scenarios["sys-ext4-bios"].storage.disk_type == "virtio"
     assert installers["sys-ext4-bios"].disk_device == "vda"
@@ -46,3 +48,6 @@ def test_installed_system_is_checked_after_reboot():
         assert {"rootfs", "user", "home", "firmware", "boot-size"} <= checks
         assert ("raid1" in checks) == (scenario.storage.disk_count > 1)
         assert ("lvm-root" in checks) == (install.config.disk_mode == "lvmsys")
+        assert install.config.setup_udev == scenario.name.endswith("-udev")
+        assert ("udev" in checks) == install.config.setup_udev
+        assert ("lvm-device-nodes" in checks) == (install.config.setup_udev and install.config.disk_mode == "lvmsys")

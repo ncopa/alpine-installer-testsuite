@@ -39,14 +39,38 @@ def test_sys_install_scenarios_support_run_modes():
     parity = integration_setup_alpine_sys_parity_scenarios()
 
     assert smoke == []
-    assert len(install) == 10
+    assert len(install) == 12
     assert len(parity) == 216
-    assert len(full) == 220
+    assert len(full) == 225
     assert len(_sys_install_keys(full)) == len(full)
     assert {scenario.storage.disk_type for scenario in full} == {"virtio", "ide", "nvme", "usb"}
     assert {"sys-ext4-usb-gpt-bios", "sys-ext4-usb-uefi", "sys-ext4-usb-raid1"} <= {
         scenario.name for scenario in full
     }
+
+
+def test_full_matrix_configures_udev_storage_variants():
+    scenarios = {scenario.name: scenario for scenario in integration_setup_alpine_sys_scenarios("full")}
+    encrypted = scenarios["cryptsys-ext4-bios-udev"]
+    raid = scenarios["sys-ext4-raid1-udev"]
+    btrfs = scenarios["sys-btrfs-bios-udev"]
+
+    for scenario in (encrypted, raid, btrfs):
+        assert scenario.run_modes == ("full",)
+        assert _installer(scenario).setup_udev
+        assert any(check.name == "udev" for check in scenario.phases[1].config.shell_checks)
+
+    assert _installer(encrypted).disk_mode == "cryptsys"
+    assert _installer(encrypted).encryption_password == encrypted.phases[1].config.boot_passphrase == "test1234"
+    assert any(check.name == "encrypted-root" for check in encrypted.phases[1].config.shell_checks)
+    assert raid.storage.disk_count == 2
+    assert _installer(raid).disk_device == "vda vdb"
+    assert any(check.name == "raid1-root" for check in raid.phases[1].config.shell_checks)
+    assert _installer(btrfs).rootfs == "btrfs"
+    assert any(
+        check.name == "rootfs" and check.output_markers == ("btrfs",)
+        for check in btrfs.phases[1].config.shell_checks
+    )
 
 
 def test_sys_install_parity_scenarios_configure_special_cases():
@@ -62,7 +86,7 @@ def test_sys_install_parity_scenarios_configure_special_cases():
 def test_full_matrix_uses_iso_release():
     release = Release("standard", "x86")
     scenarios = scenarios_for_release(integration_setup_alpine_sys_scenarios("full"), release)
-    assert len(scenarios) == 220
+    assert len(scenarios) == 225
     assert all(s.release == release for s in scenarios)
 
 
@@ -96,6 +120,7 @@ def _sys_install_keys(scenarios):
             scenario.storage.disk_count,
             scenario.storage.disk_type,
             _installer(scenario).disk_label,
+            _installer(scenario).setup_udev,
         )
         for scenario in scenarios
     }

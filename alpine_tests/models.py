@@ -95,6 +95,7 @@ class SetupAlpineConfig:
     cache_dir_default: bool = True
     fix_boot_console: bool = False
     post_install_shell_checks: tuple[ShellCheck, ...] = ()
+    setup_udev: bool = False
 
 
 @dataclass(frozen=True)
