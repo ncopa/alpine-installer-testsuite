@@ -39,8 +39,8 @@ symlink to it. The suite reads the flavor and architecture from the resolved
 name. This example uses a symlink named `alpine.iso`.
 
 ```sh
-ALPINE_TEST_ACCEL=kvm pytest -q -n 2 --basetemp "$PWD/.pytest-tmp" \
-  --iso alpine.iso --run-mode install --fix-boot-console tests/
+pytest -q --basetemp "$PWD/.pytest-tmp" \
+  --iso alpine.iso --run-mode smoke tests/
 ```
 
 | Run mode | ISO coverage |
@@ -57,7 +57,7 @@ live ISO. Xen disk scenarios use IDE.
 - Use `--fix-boot-console` to include encrypted installs. It enables the
   serial passphrase prompt on the installed system.
 - Use `ALPINE_TEST_ACCEL=kvm` to require access to `/dev/kvm` on Linux.
-  Omit the override for automatic selection or use `tcg` for emulation.
+  With automatic selection, an x86_64 ISO on Apple Silicon uses TCG.
 - Use `-n 2` for two workers. Omit `-n` for a serial run.
 - Give `--basetemp` a dedicated directory on disk. Pytest clears it at
   the start of each run. Copy logs you want to keep before the next run.

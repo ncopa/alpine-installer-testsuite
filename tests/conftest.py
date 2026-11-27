@@ -140,11 +140,14 @@ def iso_path(request):
 
 
 @pytest.fixture
-def run_scenario(tmp_path):
+def run_scenario(tmp_path, monkeypatch):
     from alpine_tests.boot_media import BootMediaProvider
     from alpine_tests.qemu import FakeQemuBackend
     from alpine_tests.runner import ScenarioRunner
 
+    firmware = tmp_path / "edk2-x86_64-code.fd"
+    firmware.touch()
+    monkeypatch.setattr("alpine_tests.qemu._find_uefi_firmware", lambda arch: str(firmware))
     fake_iso = tmp_path / "alpine-test.iso"
     fake_iso.write_bytes(b"test iso\n")
 

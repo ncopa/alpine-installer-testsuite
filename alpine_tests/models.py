@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import platform
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -8,7 +7,7 @@ from pathlib import Path
 @dataclass(frozen=True)
 class Release:
     flavor: str = ""
-    arch: str = platform.machine()
+    arch: str = "x86_64"
 
     @property
     def name(self) -> str:
