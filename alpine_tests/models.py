@@ -31,8 +31,6 @@ class StorageLayout:
     disk_type: str = "virtio"
     disk_size_mb: int = 64
     boot_mode: str = "bios"
-    rootfs: str | None = None
-    encrypted: bool = False
     data_filesystem: str | None = None
 
     @property
@@ -67,6 +65,7 @@ class SmokeLoginConfig:
     boot_passphrase: str | None = None
     post_login_markers: tuple[str, ...] = ()
     shell_checks: tuple[ShellCheck, ...] = ()
+    doas_poweroff: bool = False
 
 
 @dataclass(frozen=True)

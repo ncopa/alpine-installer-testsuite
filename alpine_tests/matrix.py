@@ -355,6 +355,7 @@ def _sys_install_scenario(
         boot_passphrase=boot_passphrase,
         post_login_markers=("alpine:~$",),
         shell_checks=tuple(shell_checks),
+        doas_poweroff=True,
     )
     installer_config = SetupAlpineConfig(
         login=_iso_login(),

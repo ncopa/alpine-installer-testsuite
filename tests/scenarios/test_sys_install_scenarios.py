@@ -41,6 +41,7 @@ def test_installed_system_is_checked_after_reboot():
         install, reboot = scenario.phases
         assert (install.boot_source.kind, reboot.boot_source.kind) == ("iso", "disk")
         assert reboot.config.login_user == install.config.user_name
+        assert reboot.config.doas_poweroff
         checks = {check.name for check in reboot.config.shell_checks}
         assert {"rootfs", "user", "home", "firmware", "boot-size"} <= checks
         assert ("raid1" in checks) == (scenario.storage.disk_count > 1)
