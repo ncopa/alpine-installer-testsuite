@@ -77,13 +77,14 @@ def test_uboot_launch_plan_runs_image_u_boot_with_tcg(tmp_path, monkeypatch):
 
 def test_uboot_tiny_cloud_launch_plan_forwards_ssh(tmp_path):
     media = UbootMedia(disk_path=tmp_path / "uboot-disk.img", firmware_path=tmp_path / "u-boot.bin")
-    ssh = SshAccess(username="alpine", host="127.0.0.1", port=2222, private_key_path=tmp_path / "key")
+    ssh = SshAccess(username="alpine", private_key_path=tmp_path / "key")
     scenario = _uboot_tiny_cloud_scenario()
     plan = build_qemu_launch_plan(
         scenario, scenario.phases[0], ResolvedBootMedia(uboot_media=media, ssh_access=ssh),
+        ssh_socket=tmp_path / "ssh.sock",
     )
     args = list(plan.args)
-    assert args[args.index("-netdev") + 1] == "user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22"
+    assert args[args.index("-netdev") + 1] == f"user,id=net0,hostfwd=unix:{tmp_path}/ssh.sock-:22"
     assert "virtio-net-device,netdev=net0" in args
     assert "-nic" not in args
     assert not any("media=cdrom" in arg for arg in args)
@@ -178,5 +179,5 @@ def test_host_tools_follow_the_scenario():
 
     assert required_host_tools(_uboot_scenario()) == ("qemu-system-riscv64", "sfdisk", "mkfs.vfat", "mcopy")
     assert required_host_tools(_uboot_tiny_cloud_scenario()) == (
-        "qemu-system-riscv64", "sfdisk", "mkfs.vfat", "mcopy", "ssh-keygen", "ssh",
+        "qemu-system-riscv64", "sfdisk", "mkfs.vfat", "mcopy", "ssh-keygen", "ssh", "socat",
     )

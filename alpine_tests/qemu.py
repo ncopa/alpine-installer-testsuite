@@ -129,7 +129,10 @@ class SubprocessQemuBackend:
             raise
 
 
-def build_qemu_launch_plan(scenario: Scenario, phase: BootPhase, boot_media: ResolvedBootMedia) -> QemuLaunchPlan:
+def build_qemu_launch_plan(
+    scenario: Scenario, phase: BootPhase, boot_media: ResolvedBootMedia,
+    *, ssh_socket: Path | None = None,
+) -> QemuLaunchPlan:
     release = scenario.release
     boot_source = phase.boot_source
     resources = scenario.resources
@@ -176,7 +179,9 @@ def build_qemu_launch_plan(scenario: Scenario, phase: BootPhase, boot_media: Res
         ])
 
     if boot_media.ssh_access is not None:
-        hostfwd = f"hostfwd=tcp:{boot_media.ssh_access.host}:{boot_media.ssh_access.port}-:22"
+        if ssh_socket is None:
+            raise ValueError("SSH forwarding requires a socket path")
+        hostfwd = f"hostfwd=unix:{ssh_socket}-:22"
         if boot_media.uboot_media is not None:
             # -nic creates no PCI NIC on the virt machine; use virtio-mmio.
             args.extend([

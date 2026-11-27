@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import socket
 import subprocess
 import tarfile
 from dataclasses import dataclass
@@ -42,8 +41,6 @@ class SeedIso:
 @dataclass(frozen=True)
 class SshAccess:
     username: str
-    host: str
-    port: int
     private_key_path: Path
 
 
@@ -90,8 +87,6 @@ class ResolvedBootMedia:
             if self.ssh_access is None
             else {
                 "username": self.ssh_access.username,
-                "host": self.ssh_access.host,
-                "port": self.ssh_access.port,
                 "private_key_path": str(self.ssh_access.private_key_path),
             },
         }
@@ -110,7 +105,7 @@ def required_media_tools(scenario: Scenario) -> tuple[str, ...]:
             if not uboot:
                 tools.append("xorriso")
             if phase.config.ssh_username is not None:
-                tools.extend(("ssh-keygen", "ssh"))
+                tools.extend(("ssh-keygen", "ssh", "socat"))
     return tuple(dict.fromkeys(tools))
 
 
@@ -329,13 +324,5 @@ class BootMediaProvider:
             raise
         return SshAccess(
             username=username,
-            host="127.0.0.1",
-            port=_allocate_tcp_port(),
             private_key_path=key_path,
         )
-
-
-def _allocate_tcp_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])

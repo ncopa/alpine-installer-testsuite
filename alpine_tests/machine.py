@@ -23,6 +23,7 @@ class Machine:
         self.event_log: list[str] = []
         self.started_at = time.monotonic()
         self.boot_media: ResolvedBootMedia | None = None
+        self.ssh_socket: Path | None = None
         self.launch_plan: QemuLaunchPlan | None = None
 
     def prepare(self) -> None:

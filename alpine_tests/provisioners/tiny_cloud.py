@@ -35,7 +35,7 @@ class TinyCloudProvisioner:
 
         if tiny.ssh_username is not None and tiny.ssh_command is not None and machine.boot_media is not None:
             ssh_access = machine.boot_media.ssh_access
-            if ssh_access is None:
+            if ssh_access is None or machine.ssh_socket is None:
                 raise RuntimeError("tiny-cloud SSH verification requires ssh access metadata")
 
             known_hosts = machine.runtime_path / "ssh-known-hosts"
@@ -49,9 +49,9 @@ class TinyCloudProvisioner:
                 f"UserKnownHostsFile={known_hosts}",
                 "-o",
                 "BatchMode=yes",
-                "-p",
-                str(ssh_access.port),
-                f"{ssh_access.username}@{ssh_access.host}",
+                "-o",
+                f"ProxyCommand=socat STDIO UNIX-CONNECT:{machine.ssh_socket}",
+                f"{ssh_access.username}@localhost",
                 tiny.ssh_command,
             ]
             machine.record_event(f"ssh:command:{tiny.ssh_command}")

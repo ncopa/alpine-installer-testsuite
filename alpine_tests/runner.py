@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import time
+from contextlib import nullcontext
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .boot_media import BootMediaProvider, required_media_tools
 from .machine import Machine
@@ -75,7 +77,14 @@ class ScenarioRunner:
         machine.record_event(f"boot-source:{phase.boot_source.name}")
         try:
             machine.set_boot_media(self.boot_media_provider.resolve(machine, scenario, phase))
-            self._boot_cycle(machine, scenario, phase)
+            # UNIX socket paths are length-limited. Pytest artifact paths can be much longer.
+            socket_dir = (
+                TemporaryDirectory(prefix="ait-", dir="/tmp")
+                if machine.boot_media.ssh_access else nullcontext(None)
+            )
+            with socket_dir as directory:
+                machine.ssh_socket = Path(directory) / "ssh.sock" if directory else None
+                self._boot_cycle(machine, scenario, phase)
         except (RuntimeError, TimeoutError) as exc:
             raise ScenarioFailure(
                 f"{scenario.id} failed in phase {index} ({phase.boot_source.name}): {exc}\n"
@@ -89,7 +98,7 @@ class ScenarioRunner:
 
     def _boot_cycle(self, machine: Machine, scenario: Scenario, phase: BootPhase) -> None:
         started_at = time.monotonic()
-        launch_plan = build_qemu_launch_plan(scenario, phase, machine.boot_media)
+        launch_plan = build_qemu_launch_plan(scenario, phase, machine.boot_media, ssh_socket=machine.ssh_socket)
         machine.set_launch_plan(launch_plan)
 
         provisioner = self.provisioner_for(phase.config)

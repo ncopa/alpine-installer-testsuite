@@ -29,7 +29,7 @@ Install the host tools for the scenarios you want to run.
 | UEFI | `/usr/share/qemu/edk2-{architecture}-code.fd`, or the same filename under `/opt/homebrew/share/qemu/` on macOS |
 | Installer | Network access to Alpine package repositories |
 | Diskless persistence | `mkfs.vfat`, plus `mkfs.ext4` for full coverage |
-| tiny-cloud | `xorriso` for ISO seed media. SSH checks also need `ssh-keygen` and `ssh`. |
+| tiny-cloud | `xorriso` for ISO seed media. SSH checks also need `ssh-keygen`, `ssh`, `socat`, and QEMU with Unix socket host forwarding. |
 | riscv64 alpine-uboot | `qemu-system-riscv64` with bundled OpenSBI, `sfdisk`, `mkfs.vfat`, and `mcopy` |
 
 ## Run an ISO test
