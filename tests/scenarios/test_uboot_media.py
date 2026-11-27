@@ -28,8 +28,9 @@ def _uboot_tiny_cloud_scenario():
     return scenarios_for_release(integration_uboot_tiny_cloud_scenarios(), UBOOT_RISCV64)[0]
 
 
-def test_uboot_tarball_name_sets_release(tmp_path):
-    image = tmp_path / "alpine-uboot-3.25.0_pre20261111-riscv64.tar.gz"
+@pytest.mark.parametrize("suffix", ("tar", "tar.gz"))
+def test_uboot_tarball_name_sets_release(tmp_path, suffix):
+    image = tmp_path / f"alpine-uboot-3.25.0_pre20261111-riscv64.{suffix}"
     image.touch()
     alias = tmp_path / "alpine.tar.gz"
     alias.symlink_to(image)
@@ -39,17 +40,18 @@ def test_uboot_tarball_name_sets_release(tmp_path):
 @pytest.mark.parametrize("name", (
     "alpine-netboot-3.25.0-riscv64.tar.gz",
     "alpine-minirootfs-3.25.0-riscv64.tar.gz",
-    "alpine-uboot-3.25.0-riscv64.tar",
+    "alpine-netboot-3.25.0-riscv64.tar",
 ))
 def test_only_uboot_tarballs_are_accepted(tmp_path, name):
-    with pytest.raises(ValueError, match="alpine-uboot-<version>-<arch>.tar.gz"):
+    with pytest.raises(ValueError, match="alpine-uboot-<version>-<arch>"):
         parse_iso_release(tmp_path / name)
 
 
 def test_uboot_scenario_runs_only_with_uboot_image():
     assert unsupported_reason(_uboot_scenario()) is None
     assert "require an alpine-uboot image" in unsupported_reason(_uboot_scenario(Release("virt", "x86_64")))
-    assert "only riscv64" in unsupported_reason(_uboot_scenario(Release("uboot", "aarch64")))
+    assert unsupported_reason(_uboot_scenario(Release("uboot", "aarch64"))) is None
+    assert unsupported_reason(_uboot_scenario(Release("uboot", "armv7")))
 
 
 def test_iso_scenarios_are_skipped_for_uboot_image():
@@ -73,6 +75,21 @@ def test_uboot_launch_plan_runs_image_u_boot_with_tcg(tmp_path, monkeypatch):
     assert "virtio-blk-device,drive=boot-media" in args
     assert "-cdrom" not in args and "-boot" not in args
     assert "-nic" not in args
+
+
+@pytest.mark.parametrize("accel", ["hvf", "tcg", "kvm"])
+def test_arm_uboot_launch(tmp_path, monkeypatch, accel):
+    monkeypatch.setenv("ALPINE_TEST_ACCEL", accel)
+    media = UbootMedia(tmp_path / "disk.img", tmp_path / "u-boot.bin")
+    scenario = _uboot_scenario(Release("uboot", "aarch64"))
+    plan = build_qemu_launch_plan(scenario, scenario.phases[0], ResolvedBootMedia(uboot_media=media))
+    assert plan.program == "qemu-system-aarch64"
+    assert plan.args[plan.args.index("-cpu") + 1] == ("cortex-a57" if accel == "tcg" else "host")
+    if accel == "hvf":
+        assert f"loader,file={media.firmware_path},addr=0x40200000,cpu-num=0,force-raw=on" in plan.args
+        assert "-bios" not in plan.args
+    else:
+        assert plan.args[plan.args.index("-bios") + 1] == str(media.firmware_path)
 
 
 def test_uboot_tiny_cloud_launch_plan_forwards_ssh(tmp_path):

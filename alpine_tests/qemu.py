@@ -154,12 +154,19 @@ def build_qemu_launch_plan(
         args.extend(["-cdrom", str(boot_media.iso_image.path)])
 
     if boot_media.uboot_media is not None:
-        # QEMU's bundled OpenSBI starts the image's own S-mode U-Boot, which
-        # boots extlinux.conf from the virtio-mmio disk.
         uboot = boot_media.uboot_media
+        if release.arch == "aarch64":
+            args.extend(["-cpu", "host" if accelerator in ("hvf", "kvm") else "cortex-a57"])
+            if accelerator == "hvf":
+                # Start U-Boot in RAM to avoid an HVF fault on flash access.
+                # Leave the base of RAM (0x40000000) for QEMU's device tree.
+                args.extend(["-device", f"loader,file={uboot.firmware_path},addr=0x40200000,cpu-num=0,force-raw=on"])
+            else:
+                args.extend(["-bios", str(uboot.firmware_path)])
+        else:
+            # OpenSBI starts the RISC-V image's S-mode U-Boot.
+            args.extend(["-bios", "default", "-kernel", str(uboot.firmware_path)])
         args.extend([
-            "-bios", "default",
-            "-kernel", str(uboot.firmware_path),
             "-drive", f"if=none,id=boot-media,format=raw,file={uboot.disk_path}",
             "-device", "virtio-blk-device,drive=boot-media",
         ])

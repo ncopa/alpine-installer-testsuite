@@ -53,7 +53,7 @@ class UbootMedia:
 
 
 # U-Boot build in the alpine-uboot tarball that QEMU's virt machine runs.
-UBOOT_QEMU_TARGETS = {"riscv64": "qemu-riscv64_smode"}
+UBOOT_QEMU_TARGETS = {"riscv64": "qemu-riscv64_smode", "aarch64": "qemu_arm64"}
 
 # FAT32 partition start, in sectors, matching common SD card layouts.
 _UBOOT_PARTITION_START = 2048

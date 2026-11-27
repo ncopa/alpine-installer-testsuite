@@ -3,16 +3,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from .boot_media import UBOOT_QEMU_TARGETS
 from .models import Release, Scenario
 
 
 _IMAGE_NAME_RE = re.compile(
-    r"^alpine-([a-z0-9_]+)-[^-]+-([a-z0-9_]+)\.(iso|tar\.gz)$", re.IGNORECASE,
+    r"^alpine-([a-z0-9_]+)-[^-]+-([a-z0-9_]+)\.(iso|tar(?:\.gz)?)$", re.IGNORECASE,
 )
-
-# U-Boot boot scenarios are implemented for these architectures only.
-UBOOT_ARCHES = ("riscv64",)
-
 
 def parse_iso_release(iso_path: str | Path) -> Release:
     name = Path(iso_path).resolve().name
@@ -24,7 +21,7 @@ def parse_iso_release(iso_path: str | Path) -> Release:
     raise ValueError(
         f"cannot read image flavor and architecture from {name!r}; "
         "expected alpine-<flavor>-<version>-<arch>.iso "
-        "or alpine-uboot-<version>-<arch>.tar.gz "
+        "or alpine-uboot-<version>-<arch>.tar[.gz] "
         "(a symlink to the original filename also works)"
     )
 
@@ -35,8 +32,8 @@ def unsupported_reason(scenario: Scenario) -> str | None:
     if scenario.release.flavor == "uboot":
         if not uboot_boot:
             return "alpine-uboot images only support U-Boot boot scenarios"
-        if scenario.release.arch not in UBOOT_ARCHES:
-            return f"U-Boot boot scenarios currently support only {', '.join(UBOOT_ARCHES)}"
+        if scenario.release.arch not in UBOOT_QEMU_TARGETS:
+            return f"U-Boot boot scenarios currently support only {', '.join(UBOOT_QEMU_TARGETS)}"
         return None
     if uboot_boot:
         return "U-Boot boot scenarios require an alpine-uboot image"

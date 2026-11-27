@@ -30,7 +30,7 @@ Install the host tools for the scenarios you want to run.
 | Installer | Network access to Alpine package repositories |
 | Diskless persistence | `mkfs.vfat`, plus `mkfs.ext4` for full coverage |
 | tiny-cloud | `xorriso` for ISO seed media. SSH checks also need `ssh-keygen`, `ssh`, `socat`, and QEMU with Unix socket host forwarding. |
-| riscv64 alpine-uboot | `qemu-system-riscv64` with bundled OpenSBI, `sfdisk`, `mkfs.vfat`, and `mcopy` |
+| alpine-uboot | `qemu-system-aarch64` or `qemu-system-riscv64` (with bundled OpenSBI), `sfdisk`, `mkfs.vfat`, and `mcopy` |
 
 ## Run an ISO test
 
@@ -64,7 +64,8 @@ live ISO. Xen disk scenarios use IDE.
 
 ## Other images
 
-**RISC-V U-Boot.** Pass the original alpine-uboot tarball or a symlink.
+**U-Boot.** Pass an aarch64 or riscv64 alpine-uboot archive (`.tar` or
+`.tar.gz`) or a symlink. Apple Silicon uses HVF for aarch64.
 Use automatic accelerator selection for emulation on another architecture.
 
 ```sh
