@@ -5,6 +5,15 @@ import pytest
 from alpine_tests.matrix import boot_smoke_scenarios
 
 
+def test_repeat_run_preserves_previous_artifacts(run_scenario):
+    scenario = boot_smoke_scenarios()[0]
+    artifacts = run_scenario.run(scenario)
+    events = (artifacts / "events.log").read_bytes()
+    with pytest.raises(FileExistsError):
+        run_scenario.run(scenario)
+    assert (artifacts / "events.log").read_bytes() == events
+
+
 @pytest.mark.parametrize("scenario", boot_smoke_scenarios(), ids=str)
 def test_boot_smoke(run_scenario, scenario):
     artifact_dir = run_scenario.run(scenario)

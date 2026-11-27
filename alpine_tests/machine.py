@@ -26,7 +26,8 @@ class Machine:
         self.launch_plan: QemuLaunchPlan | None = None
 
     def prepare(self) -> None:
-        self.runtime_path.mkdir(parents=True, exist_ok=True)
+        self.artifact_path.mkdir(parents=True, exist_ok=False)
+        self.runtime_path.mkdir()
         self.record_event(f"machine:prepared:{self.scenario.id}")
 
     def begin_phase(self, index: int, phase: BootPhase) -> None:
