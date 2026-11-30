@@ -24,6 +24,30 @@ def scenarios_for_release(scenarios: list[Scenario], release: Release) -> list[S
     return [replace(scenario, release=release) for scenario in scenarios]
 
 
+# Worst-case guest copy rate for setup-bootable, in MiB per second.
+_SETUP_BOOTABLE_COPY_MIB_PER_SECOND = 5
+
+
+def scenarios_for_image_size(scenarios: list[Scenario], image_bytes: int) -> list[Scenario]:
+    """Grow setup-bootable disks and timeouts so the whole image fits and copies."""
+    image_mb = -(-image_bytes // (1024 * 1024))
+    disk_size_mb = -(-(image_mb * 5 // 4 + 64) // 64) * 64
+    copy_seconds = image_mb // _SETUP_BOOTABLE_COPY_MIB_PER_SECOND
+    resized = []
+    for scenario in scenarios:
+        if any(isinstance(phase.config, SetupBootableConfig) for phase in scenario.phases):
+            scenario = replace(
+                scenario,
+                storage=replace(scenario.storage, disk_size_mb=max(scenario.storage.disk_size_mb, disk_size_mb)),
+                resources=replace(
+                    scenario.resources,
+                    timeout_seconds=max(scenario.resources.timeout_seconds, 120 + copy_seconds),
+                ),
+            )
+        resized.append(scenario)
+    return resized
+
+
 def integration_scenarios(mode: str = "install") -> list[Scenario]:
     """Every scenario that runs against a real image, for the given run mode."""
     return [

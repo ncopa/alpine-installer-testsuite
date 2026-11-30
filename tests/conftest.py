@@ -54,13 +54,15 @@ def pytest_generate_tests(metafunc):
     generator = getattr(metafunc.module, "scenario_generator", None)
     if generator is None or "scenario" not in metafunc.fixturenames:
         return
-    from alpine_tests.matrix import scenarios_for_release
+    from alpine_tests.matrix import scenarios_for_image_size, scenarios_for_release
     from alpine_tests.models import Release
     from alpine_tests.release import parse_iso_release
 
     iso = metafunc.config.getoption("--iso")
     release = parse_iso_release(iso) if iso else Release()
     scenarios = scenarios_for_release(generator(metafunc.config.getoption("--run-mode")), release)
+    if iso and Path(iso).is_file():
+        scenarios = scenarios_for_image_size(scenarios, Path(iso).stat().st_size)
     metafunc.parametrize("scenario", scenarios, ids=str)
 
 
