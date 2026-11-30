@@ -44,3 +44,24 @@ def test_reboot_retains_each_phases_commands_output_and_metadata(tmp_path):
         assert phase["status"] == "passed"
     assert (artifacts / "qemu.stdout").read_text() == "iso stdout\ndisk stdout\n"
     assert len((artifacts / "qemu-command.txt").read_text().splitlines()) == 2
+
+
+def test_passed_scenario_removes_runtime_files_but_keeps_artifacts(tmp_path):
+    class Execution:
+        console = TranscriptConsoleSession("login:\nlocalhost:~#")
+
+        def finish(self, shutdown_timeout=None):
+            return QemuExecutionResult("test", 0, "", "")
+
+    class Backend:
+        def start(self, machine, phase, plan):
+            (machine.runtime_path / "disk.img").write_bytes(b"\0")
+            return Execution()
+
+    scenario = boot_smoke_scenarios()[0]
+    iso = tmp_path / "test.iso"
+    iso.touch()
+    runner = ScenarioRunner(tmp_path, Backend(), BootMediaProvider(iso), remove_runtime_on_pass=True)
+    artifacts = runner.run(scenario)
+    assert not (artifacts / "runtime").exists()
+    assert json.loads((artifacts / "scenario.json").read_text())["status"] == "passed"

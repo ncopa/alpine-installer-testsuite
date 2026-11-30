@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import time
 from contextlib import nullcontext
 from pathlib import Path
@@ -35,8 +36,10 @@ class ScenarioRunner:
         artifacts_root: Path,
         qemu_backend: QemuBackend,
         boot_media_provider: BootMediaProvider | None = None,
+        remove_runtime_on_pass: bool = False,
     ):
         self.artifacts_root = Path(artifacts_root)
+        self.remove_runtime_on_pass = remove_runtime_on_pass
         self.qemu_backend = qemu_backend
         self.boot_media_provider = boot_media_provider or BootMediaProvider()
         self.provisioners = dict(PROVISIONERS)
@@ -67,7 +70,11 @@ class ScenarioRunner:
             except OSError as artifact_error:
                 exc.add_note(f"could not save failure artifacts: {artifact_error}")
             raise
-        return machine.finalize(status="passed")
+        artifact_path = machine.finalize(status="passed")
+        if self.remove_runtime_on_pass:
+            # Disk images of passed scenarios are large and not needed for debugging.
+            shutil.rmtree(machine.runtime_path, ignore_errors=True)
+        return artifact_path
 
     def _run_phase(self, machine: Machine, scenario: Scenario, index: int, phase: BootPhase) -> None:
         started_at = time.monotonic()

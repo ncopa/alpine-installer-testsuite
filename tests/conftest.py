@@ -23,6 +23,12 @@ def pytest_addoption(parser):
         help="coverage mode for mode-aware scenario generators",
     )
     parser.addoption(
+        "--keep-disks",
+        action="store_true",
+        default=False,
+        help="keep disk images and other runtime files of passed scenarios",
+    )
+    parser.addoption(
         "--fix-boot-console",
         action="store_true",
         default=False,
@@ -176,4 +182,5 @@ def integration_runner(tmp_path, iso_path, request):
             iso_path=iso_path,
             alpine_conf_iso=request.config.getoption("--alpine-conf-iso"),
         ),
+        remove_runtime_on_pass=not request.config.getoption("--keep-disks"),
     )
