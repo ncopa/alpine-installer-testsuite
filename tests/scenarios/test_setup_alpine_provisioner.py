@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from alpine_tests.boot import iso_boot
@@ -219,3 +221,33 @@ def test_normal_user_setup_does_not_reuse_root_password_prompts(tmp_path):
     )
     SetupAlpineProvisioner()._run_user_ssh(machine, console, scenario, config)
     assert console.sent_lines == ["juser", "", "test1234", "test1234", "none", "none"]
+
+
+class ShellConsole(TranscriptConsoleSession):
+    """Answers wrapped shell commands, failing setup-devd."""
+
+    def sendline(self, text=""):
+        super().sendline(text)
+        match = re.search(r"__AIT_ (\w+)_BEGIN__", text)
+        if match is None:
+            return
+        token = match.group(1)
+        self.transcript += f"\n__AIT_{token}_BEGIN__\n"
+        if "setup-devd" in text:
+            self.transcript += " * ERROR: udev-settle failed to start\n"
+            self.transcript += f"__AIT_{token}_FAIL__\nlocalhost:~#"
+        else:
+            self.transcript += "### udevadm settle\nexit=1\n"
+            self.transcript += f"__AIT_{token}_OK__\nlocalhost:~#"
+
+
+def test_failed_setup_devd_saves_udev_diagnostics(tmp_path):
+    scenario, config, machine = _setup_alpine_scenario("setup-alpine-udev", tmp_path, setup_udev=True)
+    console = ShellConsole("login:\nlocalhost:~#")
+
+    with pytest.raises(RuntimeError, match="udev diagnostics: .*udev-diagnostics.txt"):
+        SetupAlpineProvisioner().run(machine, scenario, config, console)
+
+    diagnostics = (machine.phase_path / "udev-diagnostics.txt").read_text()
+    assert "### udevadm settle\nexit=1" in diagnostics
+    assert "console:udev-diagnostics" in machine.event_log

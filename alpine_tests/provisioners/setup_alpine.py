@@ -8,6 +8,30 @@ from ..models import Scenario, SetupAlpineConfig
 from .interactive import ProvisionerResult, load_alpine_conf, login_to_shell, run_shell_command
 
 
+UDEV_DIAGNOSTICS_ARTIFACT = "udev-diagnostics.txt"
+
+# Shows whether udev is stuck on specific events or the guest is just slow.
+UDEV_DIAGNOSTICS_COMMAND = (
+    "for c in 'cat /proc/uptime /proc/loadavg' 'cat /proc/pressure/cpu /proc/pressure/io'"
+    " 'udevadm settle --timeout=10; echo exit=$?' 'ls -la /run/udev'"
+    " 'ps -o pid,stat,time,args' 'rc-status -a' 'dmesg | tail -n 200';"
+    " do echo \"### $c\"; eval \"$c\" 2>&1; done; true"
+)
+
+
+def collect_udev_diagnostics(machine: Machine, installer: SetupAlpineConfig, console: ConsoleSession) -> str:
+    """Save guest udev state after a failed setup-devd and return a note for the failure."""
+    machine.record_event("console:udev-diagnostics")
+    try:
+        output = run_shell_command(
+            console, UDEV_DIAGNOSTICS_COMMAND, (), installer.login.post_login_markers, 60,
+        )
+    except (RuntimeError, TimeoutError) as exc:
+        output = f"could not collect udev diagnostics: {exc}\n"
+    machine.write_phase_artifact(UDEV_DIAGNOSTICS_ARTIFACT, output)
+    return f"udev diagnostics: {machine.phase_path / UDEV_DIAGNOSTICS_ARTIFACT}"
+
+
 class SetupAlpineProvisioner:
     cryptsetup_passphrase_delay_seconds = 0.2
 
@@ -53,13 +77,17 @@ class SetupAlpineProvisioner:
 
         if installer.setup_udev:
             machine.record_event("console:sendline:setup-devd-udev")
-            run_shell_command(
-                console,
-                # Use a temporary DHCP lease so setup-alpine configures the interface itself.
-                "ip link set eth0 up && udhcpc -n -q -i eth0 && setup-apkrepos -1 && setup-devd udev"
-                " && ip link set eth0 down && ip addr flush dev eth0",
-                (), installer.login.post_login_markers, scenario.resources.timeout_seconds,
-            )
+            try:
+                run_shell_command(
+                    console,
+                    # Use a temporary DHCP lease so setup-alpine configures the interface itself.
+                    "ip link set eth0 up && udhcpc -n -q -i eth0 && setup-apkrepos -1 && setup-devd udev"
+                    " && ip link set eth0 down && ip addr flush dev eth0",
+                    (), installer.login.post_login_markers, scenario.resources.timeout_seconds,
+                )
+            except RuntimeError as exc:
+                note = collect_udev_diagnostics(machine, installer, console)
+                raise RuntimeError(f"{exc}\n{note}") from exc
 
         # The shell installer bootstraps with mdev, then switches to DEVDOPTS.
         console.sendline("DEVDOPTS=udev setup-alpine" if installer.setup_udev else "setup-alpine")
