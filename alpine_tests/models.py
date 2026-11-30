@@ -4,6 +4,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
+# Architectures whose QEMU machine has a legacy BIOS; the rest boot ISOs with UEFI.
+BIOS_ARCHES = ("x86", "i386", "x86_64")
+
+
 @dataclass(frozen=True)
 class Release:
     flavor: str = ""
@@ -14,6 +18,10 @@ class Release:
         if self.flavor:
             return f"{self.flavor}-{self.arch}"
         return self.arch
+
+    @property
+    def has_bios(self) -> bool:
+        return self.arch in BIOS_ARCHES
 
 
 @dataclass(frozen=True)

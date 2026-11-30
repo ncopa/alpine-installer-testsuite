@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 
 from alpine_tests.boot_media import ResolvedBootMedia
-from alpine_tests.matrix import integration_boot_smoke_scenarios, scenarios_for_release
+from alpine_tests.matrix import integration_boot_smoke_scenarios, integration_scenarios, scenarios_for_release
 from alpine_tests.models import Release
 from alpine_tests.qemu import build_qemu_launch_plan
 from alpine_tests.release import parse_iso_release, unsupported_reason
@@ -24,10 +24,51 @@ def test_iso_symlink_resolves_architecture_before_scenario_generation(tmp_path, 
     assert plan.args[plan.args.index("-machine") + 1] == "q35"
 
 
-@pytest.mark.parametrize("arch", ("aarch64", "armv7", "riscv64"))
+@pytest.mark.parametrize("arch", ("armv7", "riscv64"))
 def test_unsupported_architectures_have_explicit_skip_reason(arch):
     scenario = replace(integration_boot_smoke_scenarios()[0], release=Release("virt", arch))
-    assert "only x86 and x86_64" in unsupported_reason(scenario)
+    assert "only x86, x86_64 and aarch64" in unsupported_reason(scenario)
+
+
+def test_bios_scenarios_boot_with_uefi_on_aarch64():
+    release = Release("virt", "aarch64")
+    scenarios = scenarios_for_release(integration_scenarios("install"), release)
+    names = [s.name for s in scenarios]
+    assert len(names) == len(set(names))
+    assert {s.storage.boot_mode for s in scenarios if s.phases[0].boot_source.kind != "uboot"} == {"uefi"}
+    assert "boot-smoke-uefi-integration" in names
+    assert "shell-command-uefi-integration" in names
+    assert not any("bios" in name for name in names)
+    by_name = {s.name: s for s in scenarios}
+    assert "install" in by_name["diskless-vfat-virtio-uefi"].run_modes
+    assert all(
+        unsupported_reason(s) is None
+        for s in scenarios
+        if s.phases[0].boot_source.kind == "iso" and s.required_flavor is None
+    )
+
+
+def test_bios_boot_is_rejected_without_bios():
+    scenario = replace(integration_boot_smoke_scenarios()[0], release=Release("virt", "aarch64"))
+    assert scenario.storage.boot_mode == "bios"
+    assert "BIOS boot is not available on aarch64" == unsupported_reason(scenario)
+
+
+def test_x86_scenarios_keep_bios():
+    scenarios = scenarios_for_release(integration_scenarios("install"), Release("virt", "x86_64"))
+    assert "shell-command-bios-integration" in {s.name for s in scenarios}
+
+
+@pytest.mark.parametrize(("accel", "cpu"), (("hvf", "host"), ("kvm", "host"), ("tcg", "cortex-a57")))
+def test_aarch64_iso_plan_sets_64bit_cpu(monkeypatch, accel, cpu):
+    monkeypatch.setenv("ALPINE_TEST_ACCEL", accel)
+    monkeypatch.setattr("alpine_tests.qemu._find_uefi_firmware", lambda arch: "/tmp/firmware.fd")
+    scenario = scenarios_for_release(integration_boot_smoke_scenarios("smoke"), Release("virt", "aarch64"))[0]
+    plan = build_qemu_launch_plan(scenario, scenario.phases[0], ResolvedBootMedia())
+    assert plan.program == "qemu-system-aarch64"
+    assert plan.args[plan.args.index("-machine") + 1] == "virt"
+    assert plan.args[plan.args.index("-cpu") + 1] == cpu
+    assert plan.uefi_firmware == "/tmp/firmware.fd"
 
 
 @pytest.mark.parametrize("name", ("alpine.iso", "renamed-xen.iso", "alpine-virt-x86_64.iso"))

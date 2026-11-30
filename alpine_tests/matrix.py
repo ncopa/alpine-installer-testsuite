@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 from .boot import disk_boot, iso_boot, uboot_boot
@@ -20,8 +21,30 @@ from .storage import boot_media_only
 from .xen import pv_domain_check
 
 
+_BIOS_NAME_RE = re.compile(r"(?<=-)bios(?=-|$)")
+
+
 def scenarios_for_release(scenarios: list[Scenario], release: Release) -> list[Scenario]:
-    return [replace(scenario, release=release) for scenario in scenarios]
+    released = [replace(scenario, release=release) for scenario in scenarios]
+    if release.has_bios or release.flavor == "uboot":
+        return released
+    # Without a BIOS, run the BIOS scenarios with UEFI instead. The first
+    # scenario with a given name wins, so curated BIOS cases keep their run
+    # modes over the matching full-matrix UEFI case.
+    converted = []
+    seen = set()
+    for scenario in released:
+        if scenario.storage.boot_mode == "bios":
+            scenario = replace(
+                scenario,
+                name=_BIOS_NAME_RE.sub("uefi", scenario.name),
+                storage=replace(scenario.storage, boot_mode="uefi"),
+            )
+        if scenario.name in seen:
+            continue
+        seen.add(scenario.name)
+        converted.append(scenario)
+    return converted
 
 
 # Worst-case guest copy rate for setup-bootable, in MiB per second.

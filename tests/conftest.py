@@ -133,7 +133,7 @@ def _scenario_in_run_mode(scenario, run_mode: str) -> bool:
 def _is_matrix_scenario(scenario) -> bool:
     return (
         scenario.storage.disk_count > 1
-        or scenario.storage.boot_mode not in ("bios", "uboot")
+        or scenario.storage.boot_mode not in ("bios", "uboot") and scenario.release.has_bios
         or scenario.storage.disk_type != "virtio"
         or scenario.name.startswith(("sys-", "lvmsys-", "cryptsys-"))
     )

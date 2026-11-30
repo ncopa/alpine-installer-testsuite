@@ -149,6 +149,9 @@ def build_qemu_launch_plan(
         "-machine",
         _machine_type(release.arch),
     ]
+    if release.arch == "aarch64":
+        # The virt machine defaults to a 32-bit CPU.
+        args.extend(["-cpu", "host" if accelerator in ("hvf", "kvm") else "cortex-a57"])
 
     if boot_media.iso_image is not None and boot_source.disk_type is None:
         args.extend(["-cdrom", str(boot_media.iso_image.path)])
@@ -156,7 +159,6 @@ def build_qemu_launch_plan(
     if boot_media.uboot_media is not None:
         uboot = boot_media.uboot_media
         if release.arch == "aarch64":
-            args.extend(["-cpu", "host" if accelerator in ("hvf", "kvm") else "cortex-a57"])
             if accelerator == "hvf":
                 # Start U-Boot in RAM to avoid an HVF fault on flash access.
                 # Leave the base of RAM (0x40000000) for QEMU's device tree.

@@ -4,7 +4,10 @@ import re
 from pathlib import Path
 
 from .boot_media import UBOOT_QEMU_TARGETS
-from .models import Release, Scenario
+from .models import BIOS_ARCHES, Release, Scenario
+
+
+ISO_ARCHES = (*BIOS_ARCHES, "aarch64")
 
 
 _IMAGE_NAME_RE = re.compile(
@@ -37,8 +40,10 @@ def unsupported_reason(scenario: Scenario) -> str | None:
         return None
     if uboot_boot:
         return "U-Boot boot scenarios require an alpine-uboot image"
-    if scenario.release.arch not in ("x86", "i386", "x86_64"):
-        return "integration harness currently supports only x86 and x86_64 ISOs"
+    if scenario.release.arch not in ISO_ARCHES:
+        return "integration harness currently supports only x86, x86_64 and aarch64 ISOs"
+    if scenario.storage.boot_mode == "bios" and not scenario.release.has_bios:
+        return f"BIOS boot is not available on {scenario.release.arch}"
     if scenario.required_flavor not in (None, scenario.release.flavor):
         return f"requires a {scenario.required_flavor} ISO"
     if scenario.release.flavor == "xen" and (
