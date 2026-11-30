@@ -83,6 +83,9 @@ class TranscriptConsoleSession(ConsoleSession):
 
 class LiveConsoleSession(ConsoleSession):
     _ENOSPC_MARKER = "No space left on device"
+    # edk2 prints this when the firmware or an EFI application crashes; the guest never recovers.
+    _FIRMWARE_EXCEPTION_MARKER = "!!!! X64 Exception Type"
+    _FIRMWARE_DUMP_SECONDS = 1.0
 
     def __init__(self, process: subprocess.Popen[bytes], log_path: Path | None = None) -> None:
         super().__init__()
@@ -177,9 +180,19 @@ class LiveConsoleSession(ConsoleSession):
                 self._log_handle.flush()
             if check_errors and self._ENOSPC_MARKER in self.transcript:
                 raise RuntimeError(self._ENOSPC_MARKER)
+            if check_errors and self._FIRMWARE_EXCEPTION_MARKER in self.transcript:
+                raise RuntimeError(self._firmware_exception())
             if os.environ.get("ALPINE_TEST_CONSOLE_TEE"):
                 sys.stdout.write(text)
                 sys.stdout.flush()
+
+    def _firmware_exception(self) -> str:
+        # Collect the rest of the register dump before failing.
+        deadline = time.monotonic() + self._FIRMWARE_DUMP_SECONDS
+        while self._selector.get_map() and (remaining := deadline - time.monotonic()) > 0:
+            self._pump(remaining, check_errors=False)
+        dump = self.transcript[self.transcript.index(self._FIRMWARE_EXCEPTION_MARKER):]
+        return f"firmware exception:\n{dump[:3000]}"
 
     def _record_wait(
         self,
