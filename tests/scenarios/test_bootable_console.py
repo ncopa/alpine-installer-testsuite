@@ -1,8 +1,10 @@
 import subprocess
+from dataclasses import replace
 
 import pytest
 
 from alpine_tests.matrix import integration_setup_bootable_scenarios
+from alpine_tests.models import Release
 from alpine_tests.provisioners.setup_bootable import SetupBootableProvisioner
 
 
@@ -33,6 +35,29 @@ def test_bios_console_edit_preserves_boot_arguments(tmp_path, monkeypatch, argum
     provisioner._configure_boot_console(Machine(), None, scenario, scenario.phases[0].config)
     expected = ' '.join(arg for arg in arguments.split() if not arg.startswith('console='))
     assert config.read_text() == f'LABEL alpine\nAPPEND {expected} console=ttyS0\n'
+
+
+@pytest.mark.parametrize(('arch', 'serial'), [('x86_64', 'ttyS0'), ('aarch64', 'ttyAMA0')])
+def test_uefi_console_edit_uses_release_serial_console(tmp_path, monkeypatch, arch, serial):
+    config = tmp_path / 'grub.cfg'
+    config.write_text('linux /boot/vmlinuz-virt modules=loop console=tty0 quiet\n')
+    scenario = next(s for s in integration_setup_bootable_scenarios('full') if s.storage.boot_mode == 'uefi')
+    scenario = replace(scenario, release=Release('virt', arch))
+    provisioner = SetupBootableProvisioner()
+
+    def run_command(machine, console, scenario, bootable, command, event):
+        if command.startswith('sed '):
+            command = command.replace('sed -i ', 'sed -i.bak ', 1)
+            command = command.replace('/mnt/boot/grub/grub.cfg', str(config))
+            subprocess.run(['sh', '-c', command], check=True, capture_output=True)
+
+    class Machine:
+        def record_event(self, event):
+            pass
+
+    monkeypatch.setattr(provisioner, '_run_checked_command', run_command)
+    provisioner._configure_boot_console(Machine(), None, scenario, scenario.phases[0].config)
+    assert config.read_text() == f'linux /boot/vmlinuz-virt modules=loop  quiet console={serial}\n'
 
 
 def test_setup_bootable_restores_buses_and_persistence():

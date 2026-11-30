@@ -92,16 +92,17 @@ class SetupBootableProvisioner:
         )
         machine.record_event("console:mount-ok")
 
+        console_device = bootable.console_device or scenario.release.serial_console
         if scenario.storage.boot_mode == "uefi":
             sed_cmd = (
                 f"sed -i -E -e '/^linux/s/console=[^ ]+//g' "
-                f"-e '/^linux/s/$/ console={bootable.console_device}/' "
+                f"-e '/^linux/s/$/ console={console_device}/' "
                 f"/mnt/boot/grub/grub.cfg && echo OK"
             )
         else:
             sed_cmd = (
                 f"sed -i -E -e '/^APPEND/s/ console=[^ ]+//g' "
-                f"-e '/^APPEND/s/$/ console={bootable.console_device}/' "
+                f"-e '/^APPEND/s/$/ console={console_device}/' "
                 f"/mnt/boot/syslinux/syslinux.cfg && echo OK"
             )
         self._run_checked_command(

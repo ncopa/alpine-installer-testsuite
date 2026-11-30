@@ -24,6 +24,13 @@ from .xen import pv_domain_check
 _BIOS_NAME_RE = re.compile(r"(?<=-)bios(?=-|$)")
 
 
+def uses_ide(scenario: Scenario) -> bool:
+    return (
+        scenario.storage.disk_count > 0 and scenario.storage.disk_type == "ide"
+        or any(phase.boot_source.disk_type == "ide" for phase in scenario.phases)
+    )
+
+
 def scenarios_for_release(scenarios: list[Scenario], release: Release) -> list[Scenario]:
     released = [replace(scenario, release=release) for scenario in scenarios]
     if release.has_bios or release.flavor == "uboot":
@@ -34,6 +41,8 @@ def scenarios_for_release(scenarios: list[Scenario], release: Release) -> list[S
     converted = []
     seen = set()
     for scenario in released:
+        if not release.has_ide and uses_ide(scenario):
+            continue
         if scenario.storage.boot_mode == "bios":
             scenario = replace(
                 scenario,

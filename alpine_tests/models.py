@@ -23,6 +23,15 @@ class Release:
     def has_bios(self) -> bool:
         return self.arch in BIOS_ARCHES
 
+    @property
+    def has_ide(self) -> bool:
+        # q35 has an IDE bus; the virt machine has none.
+        return self.arch in BIOS_ARCHES
+
+    @property
+    def serial_console(self) -> str:
+        return "ttyAMA0" if self.arch == "aarch64" else "ttyS0"
+
 
 @dataclass(frozen=True)
 class Resources:
@@ -112,7 +121,7 @@ class SetupBootableConfig:
     disk_device: str = "/dev/vda"
     partition: str = "/dev/vda1"
     fs_type: str = "vfat"
-    console_device: str = "ttyS0"
+    console_device: str | None = None  # None: the release's serial console
 
 
 @dataclass(frozen=True)

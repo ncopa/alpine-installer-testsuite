@@ -32,7 +32,7 @@ def pytest_addoption(parser):
         "--fix-boot-console",
         action="store_true",
         default=False,
-        help="add console=ttyS0 to installed system's kernel cmdline (workaround for cryptsys serial boot prompt)",
+        help="add the serial console to installed system's kernel cmdline (workaround for cryptsys serial boot prompt)",
     )
 
 

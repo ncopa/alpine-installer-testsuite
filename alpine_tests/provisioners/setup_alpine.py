@@ -44,8 +44,9 @@ class SetupAlpineProvisioner:
 
         if installer.fix_boot_console:
             export_offset = len(console.read())
-            console.sendline("export KERNELOPTS='quiet console=ttyS0'")
-            machine.record_event("console:sendline:export-KERNELOPTS-console-ttyS0")
+            serial = scenario.release.serial_console
+            console.sendline(f"export KERNELOPTS='quiet console={serial}'")
+            machine.record_event(f"console:sendline:export-KERNELOPTS-console-{serial}")
             console.expect_after(
                 ("localhost:~#", f"{installer.installer_hostname}:~#"),
                 from_offset=export_offset,

@@ -153,8 +153,29 @@ def build_qemu_launch_plan(
         # The virt machine defaults to a 32-bit CPU.
         args.extend(["-cpu", "host" if accelerator in ("hvf", "kvm") else "cortex-a57"])
 
+    # Without IDE, -cdrom and media=cdrom become virtio disks that take vda
+    # from the target disk. Attach CDs to virtio-scsi so they are sr0, sr1...
+    scsi_cdroms = not release.has_ide and boot_media.uboot_media is None
+    if scsi_cdroms and (
+        (boot_media.iso_image is not None and boot_source.disk_type is None)
+        or boot_media.seed_iso is not None
+        or boot_media.alpine_conf_iso is not None
+    ):
+        args.extend(["-device", "virtio-scsi-pci,id=scsi0"])
+
+    def add_cdrom(drive_id: str, path: Path) -> None:
+        if scsi_cdroms:
+            args.extend([
+                "-drive", f"if=none,id={drive_id},media=cdrom,readonly=on,file={path}",
+                "-device", f"scsi-cd,bus=scsi0.0,drive={drive_id}",
+            ])
+        elif drive_id == "cdrom":
+            args.extend(["-cdrom", str(path)])
+        else:
+            args.extend(["-drive", f"media=cdrom,readonly=on,file={path}"])
+
     if boot_media.iso_image is not None and boot_source.disk_type is None:
-        args.extend(["-cdrom", str(boot_media.iso_image.path)])
+        add_cdrom("cdrom", boot_media.iso_image.path)
 
     if boot_media.uboot_media is not None:
         uboot = boot_media.uboot_media
@@ -174,18 +195,10 @@ def build_qemu_launch_plan(
         ])
 
     if boot_media.seed_iso is not None:
-        args.extend(
-            [
-                "-drive",
-                f"media=cdrom,readonly=on,file={boot_media.seed_iso.path}",
-            ]
-        )
+        add_cdrom("seed", boot_media.seed_iso.path)
 
     if boot_media.alpine_conf_iso is not None:
-        args.extend([
-            "-drive",
-            f"media=cdrom,readonly=on,file={boot_media.alpine_conf_iso.path}",
-        ])
+        add_cdrom("alpine-conf", boot_media.alpine_conf_iso.path)
 
     if boot_media.ssh_access is not None:
         if ssh_socket is None:

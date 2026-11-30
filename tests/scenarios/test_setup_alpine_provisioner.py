@@ -1,4 +1,5 @@
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -7,6 +8,7 @@ from alpine_tests.console import TranscriptConsoleSession
 from alpine_tests.machine import Machine
 from alpine_tests.models import (
     BootPhase,
+    Release,
     Resources,
     Scenario,
     SetupAlpineConfig,
@@ -72,7 +74,7 @@ def _setup_alpine_ipv6_transcript() -> str:
     )
 
 
-def _setup_alpine_scenario(name: str, tmp_path, **config_overrides):
+def _setup_alpine_scenario(name: str, tmp_path, release=None, **config_overrides):
     login = SmokeLoginConfig(
         console_markers=("login:",),
         login_user="root",
@@ -86,6 +88,8 @@ def _setup_alpine_scenario(name: str, tmp_path, **config_overrides):
         phases=(BootPhase(iso_boot(), config),),
         resources=Resources(timeout_seconds=1),
     )
+    if release is not None:
+        scenario = replace(scenario, release=release)
     machine = Machine(scenario, tmp_path)
     machine.prepare()
     return scenario, config, machine
@@ -117,6 +121,18 @@ def test_fix_boot_console_exports_kernelopts_before_setup_alpine(tmp_path):
     assert "console:sendline:export-KERNELOPTS-console-ttyS0" in machine.event_log
     assert "console:kernelopts-exported" in machine.event_log
     assert "console:sendline:fix-boot-console" not in machine.event_log
+
+
+def test_fix_boot_console_uses_aarch64_serial_console(tmp_path):
+    scenario, config, machine = _setup_alpine_scenario(
+        "setup-alpine-fix-console", tmp_path, release=Release("virt", "aarch64"), fix_boot_console=True,
+    )
+    console = ExportConsole(_setup_alpine_transcript())
+
+    SetupAlpineProvisioner().run(machine, scenario, config, console)
+
+    assert "export KERNELOPTS='quiet console=ttyAMA0'" in console.sent_lines
+    assert "console:sendline:export-KERNELOPTS-console-ttyAMA0" in machine.event_log
 
 
 def test_disk_label_exports_disklabel_before_setup_alpine(tmp_path):

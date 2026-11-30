@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from .boot_media import UBOOT_QEMU_TARGETS
+from .matrix import uses_ide
 from .models import BIOS_ARCHES, Release, Scenario
 
 
@@ -44,6 +45,8 @@ def unsupported_reason(scenario: Scenario) -> str | None:
         return "integration harness currently supports only x86, x86_64 and aarch64 ISOs"
     if scenario.storage.boot_mode == "bios" and not scenario.release.has_bios:
         return f"BIOS boot is not available on {scenario.release.arch}"
+    if uses_ide(scenario) and not scenario.release.has_ide:
+        return f"IDE disks are not available on {scenario.release.arch}"
     if scenario.required_flavor not in (None, scenario.release.flavor):
         return f"requires a {scenario.required_flavor} ISO"
     if scenario.release.flavor == "xen" and (

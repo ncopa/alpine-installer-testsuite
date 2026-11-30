@@ -2,8 +2,10 @@ from dataclasses import replace
 
 import pytest
 
-from alpine_tests.boot_media import ResolvedBootMedia
-from alpine_tests.matrix import integration_boot_smoke_scenarios, integration_scenarios, scenarios_for_release
+from pathlib import Path
+
+from alpine_tests.boot_media import IsoImage, ResolvedBootMedia
+from alpine_tests.matrix import integration_boot_smoke_scenarios, integration_scenarios, scenarios_for_release, uses_ide
 from alpine_tests.models import Release
 from alpine_tests.qemu import build_qemu_launch_plan
 from alpine_tests.release import parse_iso_release, unsupported_reason
@@ -48,6 +50,19 @@ def test_bios_scenarios_boot_with_uefi_on_aarch64():
     )
 
 
+def test_aarch64_full_matrix_has_no_ide_disks():
+    release = Release("virt", "aarch64")
+    x86 = scenarios_for_release(integration_scenarios("full"), Release("virt", "x86_64"))
+    scenarios = scenarios_for_release(integration_scenarios("full"), release)
+    assert any(uses_ide(s) for s in x86)
+    assert not any(uses_ide(s) for s in scenarios)
+    assert {s.storage.disk_type for s in scenarios if s.storage.disk_count} == {"virtio", "nvme", "usb"}
+    ide = next(s for s in x86 if uses_ide(s))
+    assert unsupported_reason(replace(ide, release=release)) in (
+        "BIOS boot is not available on aarch64", "IDE disks are not available on aarch64",
+    )
+
+
 def test_bios_boot_is_rejected_without_bios():
     scenario = replace(integration_boot_smoke_scenarios()[0], release=Release("virt", "aarch64"))
     assert scenario.storage.boot_mode == "bios"
@@ -69,6 +84,28 @@ def test_aarch64_iso_plan_sets_64bit_cpu(monkeypatch, accel, cpu):
     assert plan.args[plan.args.index("-machine") + 1] == "virt"
     assert plan.args[plan.args.index("-cpu") + 1] == cpu
     assert plan.uefi_firmware == "/tmp/firmware.fd"
+
+
+def test_aarch64_iso_is_a_scsi_cdrom(monkeypatch):
+    monkeypatch.setenv("ALPINE_TEST_ACCEL", "tcg")
+    monkeypatch.setattr("alpine_tests.qemu._find_uefi_firmware", lambda arch: "/tmp/firmware.fd")
+    media = ResolvedBootMedia(
+        iso_image=IsoImage(Path("/tmp/alpine.iso")),
+        alpine_conf_iso=IsoImage(Path("/tmp/alpine-conf.iso")),
+    )
+    aarch64 = scenarios_for_release(integration_boot_smoke_scenarios("smoke"), Release("virt", "aarch64"))[0]
+    args = build_qemu_launch_plan(aarch64, aarch64.phases[0], media).args
+    assert "-cdrom" not in args
+    assert args.count("virtio-scsi-pci,id=scsi0") == 1
+    assert "if=none,id=cdrom,media=cdrom,readonly=on,file=/tmp/alpine.iso" in args
+    assert "scsi-cd,bus=scsi0.0,drive=cdrom" in args
+    assert "scsi-cd,bus=scsi0.0,drive=alpine-conf" in args
+
+    x86 = scenarios_for_release(integration_boot_smoke_scenarios("smoke"), Release("virt", "x86_64"))[0]
+    args = build_qemu_launch_plan(x86, x86.phases[0], media).args
+    assert args[args.index("-cdrom") + 1] == "/tmp/alpine.iso"
+    assert "media=cdrom,readonly=on,file=/tmp/alpine-conf.iso" in args
+    assert not any("scsi" in arg for arg in args)
 
 
 @pytest.mark.parametrize("name", ("alpine.iso", "renamed-xen.iso", "alpine-virt-x86_64.iso"))
