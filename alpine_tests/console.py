@@ -26,6 +26,10 @@ class ConsoleSession:
     def expect_after(self, patterns: tuple[str, ...], from_offset: int, timeout: int | None = None) -> ConsoleMatch:
         raise NotImplementedError
 
+    def send(self, keys: str) -> None:
+        """Send keys without a line end."""
+        self.sent_lines.append(keys)
+
     def sendline(self, text: str = "") -> None:
         self.sent_lines.append(text)
 
@@ -130,11 +134,18 @@ class LiveConsoleSession(ConsoleSession):
     def expect_after(self, patterns: tuple[str, ...], from_offset: int, timeout: int | None = None) -> ConsoleMatch:
         return self._expect(patterns, from_offset=from_offset, timeout=timeout)
 
+    def send(self, keys: str) -> None:
+        super().send(keys)
+        self._write(keys)
+
     def sendline(self, text: str = "") -> None:
         super().sendline(text)
+        self._write(text + "\n")
+
+    def _write(self, text: str) -> None:
         if self.process.stdin is None:
             return
-        self.process.stdin.write((text + "\n").encode("utf-8"))
+        self.process.stdin.write(text.encode("utf-8"))
         self.process.stdin.flush()
 
     def wait_for_exit(self, timeout: float) -> None:

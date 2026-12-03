@@ -270,6 +270,10 @@ def integration_setup_alpine_diskless_scenarios(mode: str = "install") -> list[S
     scenarios = []
     for boot_mode in ("bios", "uefi"):
         for disk_type in ("virtio", "ide", "nvme", "usb"):
+            # The initramfs stops looking for an apkovl 250 ms after it finds the
+            # boot media. On aarch64 a separate USB disk shows up later than that.
+            # BIOS boots, which are x86 only, find the disk without a delay.
+            disk_login = replace(reboot_login, grub_kernel_options="usbdelay=2") if disk_type == "usb" else reboot_login
             for filesystem in ("vfat", "ext4"):
                 curated = (boot_mode, disk_type, filesystem) == ("bios", "virtio", "vfat")
                 if mode == "install" and not curated:
@@ -285,7 +289,7 @@ def integration_setup_alpine_diskless_scenarios(mode: str = "install") -> list[S
                     run_modes=("install", "full") if curated else ("full",),
                     phases=(
                         BootPhase(iso_boot(), installer),
-                        BootPhase(iso_boot(), reboot_login),
+                        BootPhase(iso_boot(), disk_login),
                     ),
                 ))
     return scenarios

@@ -84,6 +84,19 @@ def load_alpine_conf(
     machine.record_event("console:alpine-conf-loaded")
 
 
+GRUB_MENU_MARKER = "Press enter to boot the selected OS"
+
+
+def _boot_grub_with_options(console: ConsoleSession, options: str, timeout: int) -> None:
+    """Add options to the selected GRUB entry's kernel command line and boot it."""
+    offset = len(console.read())
+    console.send("e")
+    console.expect_after(("/boot/initramfs",), from_offset=offset, timeout=timeout)
+    # The linux line follows setparams and a blank line. Ctrl-n moves down,
+    # Ctrl-e goes to the end of the line and Ctrl-x boots.
+    console.send(f"\x0e\x0e\x05 {options}\x18")
+
+
 def login_to_shell(
     machine: Machine, scenario: Scenario, login: SmokeLoginConfig, console: ConsoleSession,
 ) -> None:
@@ -110,8 +123,12 @@ def login_to_shell(
     machine.record_event(f"console:marker-matched:{match.pattern}")
 
     if match.pattern in login.boot_prompt_markers:
-        console.sendline()
-        machine.record_event("console:sendline:<enter>")
+        if login.grub_kernel_options and match.pattern == GRUB_MENU_MARKER:
+            _boot_grub_with_options(console, login.grub_kernel_options, scenario.resources.timeout_seconds)
+            machine.record_event(f"console:grub-kernel-options:{login.grub_kernel_options}")
+        else:
+            console.sendline()
+            machine.record_event("console:sendline:<enter>")
         match = console.expect(
             login.console_markers,
             timeout=scenario.resources.timeout_seconds,

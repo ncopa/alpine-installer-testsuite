@@ -79,6 +79,7 @@ class SmokeLoginConfig:
     login_user: str | None = None
     password: str | None = None
     boot_passphrase: str | None = None
+    grub_kernel_options: str = ""  # added to the kernel command line when GRUB shows its menu
     post_login_markers: tuple[str, ...] = ()
     shell_checks: tuple[ShellCheck, ...] = ()
     doas_poweroff: bool = False
