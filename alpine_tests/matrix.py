@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
-from .boot import disk_boot, iso_boot, uboot_boot
+from .boot import disk_boot, iso_boot, rpi_boot, uboot_boot
 from .models import (
     BootPhase,
     Resources,
@@ -17,6 +17,7 @@ from .models import (
     StorageLayout,
     TinyCloudConfig,
 )
+from .rpi import RPI_BOARDS
 from .storage import boot_media_only
 from .xen import pv_domain_check
 
@@ -33,7 +34,7 @@ def uses_ide(scenario: Scenario) -> bool:
 
 def scenarios_for_release(scenarios: list[Scenario], release: Release) -> list[Scenario]:
     released = [replace(scenario, release=release) for scenario in scenarios]
-    if release.has_bios or release.flavor == "uboot":
+    if release.has_bios or release.flavor in ("uboot", "rpi"):
         return released
     # Without a BIOS, run the BIOS scenarios with UEFI instead. The first
     # scenario with a given name wins, so curated BIOS cases keep their run
@@ -94,6 +95,7 @@ def integration_scenarios(mode: str = "install") -> list[Scenario]:
         *integration_xen_dom0_scenarios(),
         *integration_uboot_smoke_scenarios(),
         *integration_uboot_tiny_cloud_scenarios(),
+        *integration_rpi_scenarios(),
     ]
 
 
@@ -221,6 +223,48 @@ def integration_uboot_tiny_cloud_scenarios() -> list[Scenario]:
             run_modes=("install", "full"),
         )
     ]
+
+
+def integration_rpi_scenarios() -> list[Scenario]:
+    login = SmokeLoginConfig(
+        console_markers=("login:",),
+        login_user="root",
+        post_login_markers=("localhost:~#",),
+    )
+    save_settings = replace(login, shell_checks=(ShellCheck(
+        "persist-config",
+        "media=$(awk '$2 ~ \"^/media/mmcblk\" { print $2 }' /proc/mounts) && "
+        "echo alpine > /etc/hostname && echo RPI_PERSISTED > /etc/ait-persisted && "
+        'setup-lbu "${media##*/}" && lbu commit && sync && echo CONFIG_SAVED',
+        ("CONFIG_SAVED",),
+    ),))
+    persisted_login = replace(login, post_login_markers=("alpine:~#",), shell_checks=(
+        ShellCheck("persisted-config", "cat /etc/ait-persisted", ("RPI_PERSISTED",)),
+        ShellCheck("hostname", "hostname", ("alpine",)),
+    ))
+    scenarios = []
+    for board in RPI_BOARDS:
+        boot = rpi_boot(board.machine)
+        smoke = replace(login, shell_checks=(
+            ShellCheck("board-model", "tr -d '\\0' < /proc/device-tree/model", (board.model,)),
+            ShellCheck("kernel", "uname -r", ("-rpi",)),
+            ShellCheck("sd-card", "grep -E ' /media/mmcblk[0-9]p1 vfat ' /proc/mounts", (" vfat ",)),
+            ShellCheck("modules", 'test -s "/lib/modules/$(uname -r)/modules.dep"', ()),
+        ))
+        for name, run_modes, phases in (
+            ("rpi-smoke", ("smoke", "install", "full"), (BootPhase(boot, smoke),)),
+            ("rpi-diskless", ("install", "full"), (BootPhase(boot, save_settings), BootPhase(boot, persisted_login))),
+        ):
+            scenarios.append(Scenario(
+                name=f"{name}-{board.machine}",
+                tier="smoke" if name == "rpi-smoke" else "install",
+                storage=boot_media_only(boot_mode="rpi"),
+                phases=phases,
+                # Always emulated with TCG.
+                resources=Resources(timeout_seconds=300, concurrency_cost=2),
+                run_modes=run_modes,
+            ))
+    return scenarios
 
 
 def integration_setup_alpine_scenarios() -> list[Scenario]:

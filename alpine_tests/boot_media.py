@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .models import BootPhase, Scenario, SetupAlpineConfig, SetupBootableConfig, TinyCloudConfig
+from .rpi import RPI_BOARDS, extract_boot_partition, read_boot_config, write_sd_card
 
 if TYPE_CHECKING:
     from .machine import Machine
@@ -52,6 +53,17 @@ class UbootMedia:
     firmware_path: Path
 
 
+@dataclass(frozen=True)
+class RpiMedia:
+    """An SD card and the files that the Raspberry Pi firmware would load from it."""
+
+    disk_path: Path
+    kernel_path: Path
+    initramfs_path: Path
+    device_tree_path: Path
+    cmdline: str
+
+
 # U-Boot build in the alpine-uboot tarball that QEMU's virt machine runs.
 UBOOT_QEMU_TARGETS = {"riscv64": "qemu-riscv64_smode", "aarch64": "qemu_arm64"}
 
@@ -67,6 +79,7 @@ class ResolvedBootMedia:
     ssh_access: SshAccess | None = None
     alpine_conf_iso: IsoImage | None = None
     uboot_media: UbootMedia | None = None
+    rpi_media: RpiMedia | None = None
 
     def metadata(self) -> dict[str, object]:
         return {
@@ -76,6 +89,15 @@ class ResolvedBootMedia:
             else {
                 "disk_path": str(self.uboot_media.disk_path),
                 "firmware_path": str(self.uboot_media.firmware_path),
+            },
+            "rpi_media": None
+            if self.rpi_media is None
+            else {
+                "disk_path": str(self.rpi_media.disk_path),
+                "kernel_path": str(self.rpi_media.kernel_path),
+                "initramfs_path": str(self.rpi_media.initramfs_path),
+                "device_tree_path": str(self.rpi_media.device_tree_path),
+                "cmdline": self.rpi_media.cmdline,
             },
             "alpine_conf_iso": None if self.alpine_conf_iso is None else {"path": str(self.alpine_conf_iso.path)},
             "disk_images": [
@@ -101,6 +123,8 @@ def required_media_tools(scenario: Scenario) -> tuple[str, ...]:
         uboot = phase.boot_source.kind == "uboot"
         if uboot:
             tools.extend(("sfdisk", "mkfs.vfat", "mcopy"))
+        if phase.boot_source.kind == "rpi":
+            tools.append("mcopy")
         if isinstance(phase.config, TinyCloudConfig):
             if not uboot:
                 tools.append("xorriso")
@@ -133,6 +157,12 @@ class BootMediaProvider:
                 raise ValueError("uboot boot source requires an alpine-uboot image path")
             uboot_media, ssh_access = self._materialize_uboot_media(machine, scenario, tiny)
 
+        rpi_media = None
+        if phase.boot_source.kind == "rpi":
+            if self.iso_path is None:
+                raise ValueError("rpi boot source requires an alpine-rpi image path")
+            rpi_media = self._materialize_rpi_media(machine, phase.boot_source.identifier)
+
         disk_images = tuple(
             self._materialize_disk_image(machine, name, scenario.storage.disk_type, scenario.storage.disk_size_mb, scenario.storage.data_filesystem)
             for name in scenario.storage.disk_names
@@ -143,6 +173,7 @@ class BootMediaProvider:
         return ResolvedBootMedia(
             iso_image=iso_image,
             uboot_media=uboot_media,
+            rpi_media=rpi_media,
             disk_images=disk_images,
             seed_iso=seed_iso,
             ssh_access=ssh_access,
@@ -152,6 +183,32 @@ class BootMediaProvider:
                 and isinstance(config, (SetupAlpineConfig, SetupBootableConfig))
                 else None
             ),
+        )
+
+    def _materialize_rpi_media(self, machine: Machine, machine_type: str) -> RpiMedia:
+        board = next(board for board in RPI_BOARDS if board.machine == machine_type)
+        sd_card = machine.runtime_path / "sd-card.img"
+        boot_dir = machine.runtime_path / "rpi-boot"
+        if not sd_card.exists():
+            try:
+                write_sd_card(self.iso_path.resolve(), sd_card)
+                extract_boot_partition(sd_card, boot_dir)
+            except subprocess.CalledProcessError as exc:
+                _check_enospc(exc.stderr)
+                raise
+            except OSError as exc:
+                if exc.errno == 28:
+                    raise RuntimeError(_ENOSPC_MARKER) from exc
+                raise
+        config = read_boot_config(boot_dir)
+        cmdline = (boot_dir / "cmdline.txt").read_text(encoding="utf-8").strip()
+        return RpiMedia(
+            disk_path=sd_card,
+            kernel_path=boot_dir / config.kernel,
+            initramfs_path=boot_dir / config.initramfs,
+            device_tree_path=boot_dir / board.device_tree,
+            # The image only uses the screen. The firmware adds these for enable_uart=1.
+            cmdline=f"{cmdline} 8250.nr_uarts=1 console=ttyS0,115200",
         )
 
     def _materialize_uboot_media(

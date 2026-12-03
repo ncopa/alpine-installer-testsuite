@@ -11,5 +11,9 @@ def disk_boot(identifier: str = "installed") -> BootSource:
     return BootSource(kind="disk", identifier=identifier)
 
 
+def rpi_boot(machine: str) -> BootSource:
+    return BootSource(kind="rpi", identifier=machine)
+
+
 def uboot_boot(identifier: str = "default") -> BootSource:
     return BootSource(kind="uboot", identifier=identifier)

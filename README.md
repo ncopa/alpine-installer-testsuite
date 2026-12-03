@@ -30,6 +30,7 @@ Install the host tools for the scenarios you want to run.
 | Installer | Network access to Alpine package repositories |
 | Diskless persistence | `mkfs.vfat`, plus `mkfs.ext4` for full coverage |
 | tiny-cloud | `xorriso` for ISO seed media. SSH checks also need `ssh-keygen`, `ssh`, `socat`, and QEMU with Unix socket host forwarding. |
+| alpine-rpi | `qemu-system-aarch64` 9.0 or later and `mcopy` |
 | alpine-uboot | `qemu-system-aarch64` or `qemu-system-riscv64` (with bundled OpenSBI), `sfdisk`, `mkfs.vfat`, and `mcopy` |
 
 ## Run an ISO test
@@ -80,6 +81,17 @@ pytest --basetemp "$PWD/.pytest-tmp" --run-mode smoke \
 
 Smoke mode boots a FAT32 disk and checks the kernel and mounts. Install
 and full modes also check tiny-cloud seed data and SSH login.
+
+**Raspberry Pi.** Pass an aarch64 alpine-rpi image (`.img` or `.img.gz`) or
+a symlink. Every mode checks the boot files for all boards, and boots
+emulated Pi 3B and Pi 4B boards from an SD card. Install and full modes also
+check that saved settings survive a reboot. QEMU does not run the Pi firmware,
+so the harness loads the kernel that `config.txt` names.
+
+```sh
+pytest --basetemp "$PWD/.pytest-tmp" --run-mode install \
+  --image alpine-rpi-3.25.0-aarch64.img.gz tests/
+```
 
 **Development alpine-conf.** Build the overlay ISO after each change.
 Installer phases load its files before they run setup-alpine or setup-bootable.

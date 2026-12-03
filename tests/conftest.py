@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 def pytest_addoption(parser):
     parser.addoption(
         "--iso", "--image", action="store",
-        help="path to an Alpine ISO image or alpine-uboot tarball",
+        help="path to an Alpine ISO image, alpine-uboot tarball or alpine-rpi image",
     )
     parser.addoption("--alpine-conf-iso", action="store", help="optional ALPINECONF ISO with development scripts")
     parser.addoption(
@@ -133,7 +133,7 @@ def _scenario_in_run_mode(scenario, run_mode: str) -> bool:
 def _is_matrix_scenario(scenario) -> bool:
     return (
         scenario.storage.disk_count > 1
-        or scenario.storage.boot_mode not in ("bios", "uboot") and scenario.release.has_bios
+        or scenario.storage.boot_mode not in ("bios", "uboot", "rpi") and scenario.release.has_bios
         or scenario.storage.disk_type != "virtio"
         or scenario.name.startswith(("sys-", "lvmsys-", "cryptsys-"))
     )

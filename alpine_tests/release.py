@@ -12,7 +12,7 @@ ISO_ARCHES = (*BIOS_ARCHES, "aarch64")
 
 
 _IMAGE_NAME_RE = re.compile(
-    r"^alpine-([a-z0-9_]+)-[^-]+-([a-z0-9_]+)\.(iso|tar(?:\.gz)?)$", re.IGNORECASE,
+    r"^alpine-([a-z0-9_]+)-[^-]+-([a-z0-9_]+)\.(iso|(?:tar|img)(?:\.gz)?)$", re.IGNORECASE,
 )
 
 def parse_iso_release(iso_path: str | Path) -> Release:
@@ -20,12 +20,17 @@ def parse_iso_release(iso_path: str | Path) -> Release:
     m = _IMAGE_NAME_RE.match(name)
     if m:
         flavor, arch, suffix = (group.lower() for group in m.groups())
-        if suffix == "iso" or flavor == "uboot":
+        if (
+            suffix == "iso"
+            or flavor == "uboot" and suffix.startswith("tar")
+            or flavor == "rpi" and suffix.startswith("img")
+        ):
             return Release(flavor=flavor, arch=arch)
     raise ValueError(
         f"cannot read image flavor and architecture from {name!r}; "
         "expected alpine-<flavor>-<version>-<arch>.iso "
         "or alpine-uboot-<version>-<arch>.tar[.gz] "
+        "or alpine-rpi-<version>-<arch>.img[.gz] "
         "(a symlink to the original filename also works)"
     )
 
@@ -39,6 +44,15 @@ def unsupported_reason(scenario: Scenario) -> str | None:
         if scenario.release.arch not in UBOOT_QEMU_TARGETS:
             return f"U-Boot boot scenarios currently support only {', '.join(UBOOT_QEMU_TARGETS)}"
         return None
+    rpi_boot = any(source.kind == "rpi" for source in boot_sources)
+    if scenario.release.flavor == "rpi":
+        if not rpi_boot:
+            return "alpine-rpi images only support Raspberry Pi boot scenarios"
+        if scenario.release.arch != "aarch64":
+            return "Raspberry Pi boot scenarios currently support only aarch64"
+        return None
+    if rpi_boot:
+        return "Raspberry Pi boot scenarios require an alpine-rpi image"
     if uboot_boot:
         return "U-Boot boot scenarios require an alpine-uboot image"
     if scenario.release.arch not in ISO_ARCHES:

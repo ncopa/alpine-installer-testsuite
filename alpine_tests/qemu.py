@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from pathlib import Path
 
-from .boot_media import DiskImage, ResolvedBootMedia
+from .boot_media import DiskImage, ResolvedBootMedia, RpiMedia
 from .console import LiveConsoleSession, TranscriptConsoleSession
 from .models import BootPhase, Scenario
 
@@ -133,6 +133,9 @@ def build_qemu_launch_plan(
     scenario: Scenario, phase: BootPhase, boot_media: ResolvedBootMedia,
     *, ssh_socket: Path | None = None,
 ) -> QemuLaunchPlan:
+    if boot_media.rpi_media is not None:
+        return _rpi_launch_plan(phase, boot_media.rpi_media)
+
     release = scenario.release
     boot_source = phase.boot_source
     resources = scenario.resources
@@ -260,6 +263,28 @@ def build_qemu_launch_plan(
         accelerator=accelerator,
         args=tuple(args),
         uefi_firmware=uefi_firmware,
+    )
+
+
+def _rpi_launch_plan(phase: BootPhase, media: RpiMedia) -> QemuLaunchPlan:
+    # The boards have a fixed CPU and memory size, and no hardware acceleration.
+    return QemuLaunchPlan(
+        program=qemu_program("aarch64"),
+        accelerator="tcg",
+        args=(
+            "-accel", "tcg",
+            "-machine", phase.boot_source.identifier,
+            "-display", "none",
+            "-monitor", "none",
+            # ttyS0 is the mini UART, which is the second serial port.
+            "-serial", "null",
+            "-serial", "stdio",
+            "-kernel", str(media.kernel_path),
+            "-initrd", str(media.initramfs_path),
+            "-dtb", str(media.device_tree_path),
+            "-append", media.cmdline,
+            "-drive", f"if=sd,format=raw,file={media.disk_path}",
+        ),
     )
 
 

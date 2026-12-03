@@ -37,7 +37,7 @@ def test_bios_scenarios_boot_with_uefi_on_aarch64():
     scenarios = scenarios_for_release(integration_scenarios("install"), release)
     names = [s.name for s in scenarios]
     assert len(names) == len(set(names))
-    assert {s.storage.boot_mode for s in scenarios if s.phases[0].boot_source.kind != "uboot"} == {"uefi"}
+    assert {s.storage.boot_mode for s in scenarios if s.phases[0].boot_source.kind == "iso"} == {"uefi"}
     assert "boot-smoke-uefi-integration" in names
     assert "shell-command-uefi-integration" in names
     assert not any("bios" in name for name in names)
