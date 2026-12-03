@@ -359,9 +359,9 @@ def integration_tiny_cloud_scenarios() -> list[Scenario]:
 def integration_tiny_cloud_ssh_scenarios() -> list[Scenario]:
     return [
         Scenario(
-            name="tiny-cloud-ssh-bios-integration",
+            name=f"tiny-cloud-ssh-{boot_mode}-integration",
             tier="smoke",
-            storage=boot_media_only(boot_mode="bios"),
+            storage=boot_media_only(boot_mode=boot_mode),
             phases=(BootPhase(iso_boot(), TinyCloudConfig(
                 login=_iso_login("tiny-cloud-ssh"),
                 hostname="tiny-cloud-ssh",
@@ -373,6 +373,7 @@ def integration_tiny_cloud_ssh_scenarios() -> list[Scenario]:
             resources=Resources(memory_mb=512, vcpus=1, timeout_seconds=60),
             run_modes=("full",),
         )
+        for boot_mode in ("bios", "uefi")
     ]
 
 
