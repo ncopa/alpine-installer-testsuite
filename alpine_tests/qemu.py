@@ -158,19 +158,23 @@ def build_qemu_launch_plan(
 
     # Without IDE, -cdrom and media=cdrom become virtio disks that take vda
     # from the target disk. Attach CDs to virtio-scsi so they are sr0, sr1...
-    scsi_cdroms = not release.has_ide and boot_media.uboot_media is None
+    # pseries attaches -cdrom to its own SCSI bus.
+    scsi_cdroms = not release.has_ide and boot_media.uboot_media is None and release.arch != "ppc64le"
     if scsi_cdroms and (
         (boot_media.iso_image is not None and boot_source.disk_type is None)
         or boot_media.seed_iso is not None
         or boot_media.alpine_conf_iso is not None
     ):
-        args.extend(["-device", "virtio-scsi-pci,id=scsi0"])
+        controller = "virtio-scsi-ccw" if release.arch == "s390x" else "virtio-scsi-pci"
+        args.extend(["-device", f"{controller},id=scsi0"])
 
     def add_cdrom(drive_id: str, path: Path) -> None:
         if scsi_cdroms:
             args.extend([
                 "-drive", f"if=none,id={drive_id},media=cdrom,readonly=on,file={path}",
-                "-device", f"scsi-cd,bus=scsi0.0,drive={drive_id}",
+                # s390-ccw boots the first disk unless the CD has a boot index.
+                "-device", f"scsi-cd,bus=scsi0.0,drive={drive_id}"
+                + (",bootindex=1" if release.arch == "s390x" and drive_id == "cdrom" else ""),
             ])
         elif drive_id == "cdrom":
             args.extend(["-cdrom", str(path)])
@@ -213,8 +217,13 @@ def build_qemu_launch_plan(
                 "-netdev", f"user,id=net0,{hostfwd}",
                 "-device", "virtio-net-device,netdev=net0",
             ])
+        elif release.arch == "riscv64":
+            args.extend(["-netdev", f"user,id=net0,{hostfwd}", "-device", "virtio-net-pci,netdev=net0"])
         else:
             args.extend(["-nic", f"user,model=virtio-net-pci,{hostfwd}"])
+    elif release.arch == "riscv64" and boot_media.uboot_media is None:
+        # The RISC-V virt machine has no default NIC and ignores -nic.
+        args.extend(["-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0"])
 
     uefi_firmware = None
     if scenario.storage.boot_mode == "uefi":
@@ -332,7 +341,8 @@ def detect_accelerator(arch: str | None = None) -> str:
 
 
 def _find_uefi_firmware(arch: str) -> str:
-    qemu_arch = _qemu_arch(arch)
+    # edk2 names its RISC-V build without the word size.
+    qemu_arch = "riscv" if arch == "riscv64" else _qemu_arch(arch)
     candidates = [Path(f"/usr/share/qemu/edk2-{qemu_arch}-code.fd")]
     if platform.system() == "Darwin":
         candidates.insert(0, Path(f"/opt/homebrew/share/qemu/edk2-{qemu_arch}-code.fd"))
@@ -348,12 +358,18 @@ def _find_uefi_firmware(arch: str) -> str:
 def _machine_type(arch: str) -> str:
     if arch in ("x86_64", "x86", "i386"):
         return "q35"
+    if arch == "ppc64le":
+        return "pseries"
+    if arch == "s390x":
+        return "s390-ccw-virtio"
     return "virt"
 
 
 def _qemu_arch(arch: str) -> str:
     if arch == "x86":
         return "i386"
+    if arch == "ppc64le":
+        return "ppc64"
     if arch in ("armv7", "armhf"):
         return "arm"
     return arch

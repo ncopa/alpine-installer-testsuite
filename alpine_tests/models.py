@@ -4,8 +4,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
-# Architectures whose QEMU machine has a legacy BIOS; the rest boot ISOs with UEFI.
+# Architectures whose QEMU machine has a legacy BIOS.
 BIOS_ARCHES = ("x86", "i386", "x86_64")
+# Architectures that boot with the machine's own firmware: SLOF on ppc64le, s390-ccw on s390x.
+NATIVE_FIRMWARE_ARCHES = ("ppc64le", "s390x")
+# Architectures that are emulated on common hosts and need longer timeouts.
+EMULATED_ARCHES = ("riscv64", "loongarch64", *NATIVE_FIRMWARE_ARCHES)
 
 
 @dataclass(frozen=True)
@@ -30,7 +34,13 @@ class Release:
 
     @property
     def serial_console(self) -> str:
-        return "ttyAMA0" if self.arch == "aarch64" else "ttyS0"
+        return {"aarch64": "ttyAMA0", "ppc64le": "hvc0", "s390x": "ttysclp0"}.get(self.arch, "ttyS0")
+
+    @property
+    def default_boot_mode(self) -> str:
+        if self.has_bios:
+            return "bios"
+        return "native" if self.arch in NATIVE_FIRMWARE_ARCHES else "uefi"
 
 
 @dataclass(frozen=True)

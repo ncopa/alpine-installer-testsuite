@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from .boot import disk_boot, iso_boot, rpi_boot, uboot_boot
 from .models import (
+    EMULATED_ARCHES,
     BootPhase,
     Resources,
     Release,
@@ -22,7 +23,12 @@ from .storage import boot_media_only
 from .xen import pv_domain_check
 
 
-_BIOS_NAME_RE = re.compile(r"(?<=-)bios(?=-|$)")
+_BOOT_MODE_NAME_RE = re.compile(r"(?<=-)(?:bios|uefi)(?=-|$)")
+
+# Emulated guests are several times slower than the x86_64 guests the timeouts were set for.
+_EMULATED_TIMEOUT_FACTOR = 4
+_EMULATED_MIN_TIMEOUT_SECONDS = 300
+_EMULATED_MIN_MEMORY_MB = 1024
 
 
 def uses_ide(scenario: Scenario) -> bool:
@@ -36,20 +42,30 @@ def scenarios_for_release(scenarios: list[Scenario], release: Release) -> list[S
     released = [replace(scenario, release=release) for scenario in scenarios]
     if release.has_bios or release.flavor in ("uboot", "rpi"):
         return released
-    # Without a BIOS, run the BIOS scenarios with UEFI instead. The first
-    # scenario with a given name wins, so curated BIOS cases keep their run
-    # modes over the matching full-matrix UEFI case.
+    # Without a BIOS, run the BIOS scenarios with the architecture's own boot
+    # mode instead. The first scenario with a given name wins, so curated BIOS
+    # cases keep their run modes over the matching full-matrix UEFI case.
+    boot_mode = release.default_boot_mode
     converted = []
     seen = set()
     for scenario in released:
         if not release.has_ide and uses_ide(scenario):
             continue
-        if scenario.storage.boot_mode == "bios":
+        if scenario.storage.boot_mode in ("bios", "uefi"):
             scenario = replace(
                 scenario,
-                name=_BIOS_NAME_RE.sub("uefi", scenario.name),
-                storage=replace(scenario.storage, boot_mode="uefi"),
+                name=_BOOT_MODE_NAME_RE.sub(boot_mode, scenario.name),
+                storage=replace(scenario.storage, boot_mode=boot_mode),
             )
+        if release.arch in EMULATED_ARCHES:
+            resources = scenario.resources
+            scenario = replace(scenario, resources=replace(
+                resources,
+                memory_mb=max(resources.memory_mb, _EMULATED_MIN_MEMORY_MB),
+                timeout_seconds=max(
+                    resources.timeout_seconds * _EMULATED_TIMEOUT_FACTOR, _EMULATED_MIN_TIMEOUT_SECONDS,
+                ),
+            ))
         if scenario.name in seen:
             continue
         seen.add(scenario.name)
@@ -423,6 +439,13 @@ def integration_setup_bootable_scenarios(mode: str = "install") -> list[Scenario
     return scenarios
 
 
+# setup-disk installs firmware for the drivers in use, including built-in ones.
+_FIRMWARE_CHECK = (
+    'case "$(uname -m)" in loongarch64) fw=bnx2;; ppc64le) fw=e100;; *) fw=none;; esac;'
+    ' apk info -e "linux-firmware-$fw"'
+)
+
+
 def _sys_install_scenario(
     name: str,
     disk_mode: str,
@@ -443,7 +466,7 @@ def _sys_install_scenario(
     shell_checks.extend((
         ShellCheck("user", "id -un", ("juser",)),
         ShellCheck("home", "pwd", ("/home/juser",)),
-        ShellCheck("firmware", "apk info -e linux-firmware-none", ("linux-firmware-none",)),
+        ShellCheck("firmware", _FIRMWARE_CHECK, ("linux-firmware-",)),
         ShellCheck(
             "boot-size",
             "df -Pk /boot | awk 'NR == 2 { if ($2 < 90000) exit 1; print \"BOOT_SIZE_OK\" }'",

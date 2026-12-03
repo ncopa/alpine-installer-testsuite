@@ -5,10 +5,10 @@ from pathlib import Path
 
 from .boot_media import UBOOT_QEMU_TARGETS
 from .matrix import uses_ide
-from .models import BIOS_ARCHES, Release, Scenario
+from .models import BIOS_ARCHES, EMULATED_ARCHES, NATIVE_FIRMWARE_ARCHES, Release, Scenario, SetupBootableConfig
 
 
-ISO_ARCHES = (*BIOS_ARCHES, "aarch64")
+ISO_ARCHES = (*BIOS_ARCHES, "aarch64", *EMULATED_ARCHES)
 
 
 _IMAGE_NAME_RE = re.compile(
@@ -56,11 +56,19 @@ def unsupported_reason(scenario: Scenario) -> str | None:
     if uboot_boot:
         return "U-Boot boot scenarios require an alpine-uboot image"
     if scenario.release.arch not in ISO_ARCHES:
-        return "integration harness currently supports only x86, x86_64 and aarch64 ISOs"
+        return f"integration harness currently supports only {', '.join(ISO_ARCHES)} ISOs"
     if scenario.storage.boot_mode == "bios" and not scenario.release.has_bios:
         return f"BIOS boot is not available on {scenario.release.arch}"
     if uses_ide(scenario) and not scenario.release.has_ide:
         return f"IDE disks are not available on {scenario.release.arch}"
+    if scenario.release.arch in NATIVE_FIRMWARE_ARCHES:
+        disk_types = {source.disk_type for source in boot_sources if source.disk_type}
+        if scenario.storage.disk_count:
+            disk_types.add(scenario.storage.disk_type)
+        if disk_types - {"virtio"}:
+            return f"only virtio disks are tested on {scenario.release.arch}"
+        if any(isinstance(phase.config, SetupBootableConfig) for phase in scenario.phases):
+            return f"setup-bootable is not tested on {scenario.release.arch}"
     if scenario.required_flavor not in (None, scenario.release.flavor):
         return f"requires a {scenario.required_flavor} ISO"
     if scenario.release.flavor == "xen" and (

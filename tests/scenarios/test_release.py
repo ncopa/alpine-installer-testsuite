@@ -26,10 +26,10 @@ def test_iso_symlink_resolves_architecture_before_scenario_generation(tmp_path, 
     assert plan.args[plan.args.index("-machine") + 1] == "q35"
 
 
-@pytest.mark.parametrize("arch", ("armv7", "riscv64"))
+@pytest.mark.parametrize("arch", ("armv7", "mips64"))
 def test_unsupported_architectures_have_explicit_skip_reason(arch):
     scenario = replace(integration_boot_smoke_scenarios()[0], release=Release("virt", arch))
-    assert "only x86, x86_64 and aarch64" in unsupported_reason(scenario)
+    assert "currently supports only" in unsupported_reason(scenario)
 
 
 def test_bios_scenarios_boot_with_uefi_on_aarch64():
@@ -67,6 +67,27 @@ def test_bios_boot_is_rejected_without_bios():
     scenario = replace(integration_boot_smoke_scenarios()[0], release=Release("virt", "aarch64"))
     assert scenario.storage.boot_mode == "bios"
     assert "BIOS boot is not available on aarch64" == unsupported_reason(scenario)
+
+
+@pytest.mark.parametrize(("arch", "program", "machine", "boot_mode"), (
+    ("riscv64", "qemu-system-riscv64", "virt", "uefi"),
+    ("loongarch64", "qemu-system-loongarch64", "virt", "uefi"),
+    ("ppc64le", "qemu-system-ppc64", "pseries", "native"),
+    ("s390x", "qemu-system-s390x", "s390-ccw-virtio", "native"),
+))
+def test_emulated_iso_architectures(monkeypatch, arch, program, machine, boot_mode):
+    monkeypatch.setattr("alpine_tests.qemu._find_uefi_firmware", lambda arch: "/tmp/firmware.fd")
+    scenarios = {s.name: s for s in scenarios_for_release(
+        integration_scenarios("install"), Release("standard", arch),
+    )}
+    for name in (f"boot-smoke-{boot_mode}-integration", f"sys-ext4-{boot_mode}", f"diskless-vfat-virtio-{boot_mode}"):
+        scenario = scenarios[name]
+        assert unsupported_reason(scenario) is None
+        assert scenario.resources.timeout_seconds >= 300
+        plan = build_qemu_launch_plan(scenario, scenario.phases[0], ResolvedBootMedia())
+        assert plan.program == program
+        assert plan.args[plan.args.index("-machine") + 1] == machine
+        assert (plan.uefi_firmware is not None) == (boot_mode == "uefi")
 
 
 def test_x86_scenarios_keep_bios():
