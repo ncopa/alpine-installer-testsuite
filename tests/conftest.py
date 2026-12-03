@@ -74,7 +74,7 @@ def pytest_generate_tests(metafunc):
 
 def pytest_collection_modifyitems(config, items):
     from alpine_tests.models import SetupAlpineConfig
-    from alpine_tests.release import KnownFailureError, known_failure, unsupported_reason
+    from alpine_tests.release import unsupported_reason
 
     fix_boot_console = config.getoption("--fix-boot-console")
     run_mode = config.getoption("--run-mode")
@@ -99,12 +99,6 @@ def pytest_collection_modifyitems(config, items):
             reason = unsupported_reason(scenario)
             if reason:
                 item.add_marker(pytest.mark.skip(reason=reason))
-            expected = known_failure(scenario)
-            if expected:
-                # strict: a fixed Xen or firmware turns the XPASS into a failure to notice.
-                # raises: test_scenario raises KnownFailureError only for the expected failure,
-                # so any other failure is still reported.
-                item.add_marker(pytest.mark.xfail(reason=expected.reason, raises=KnownFailureError, strict=True))
 
         if any(
             isinstance(phase.config, SetupAlpineConfig) and phase.config.encryption_password is not None

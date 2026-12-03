@@ -3,7 +3,6 @@ import shutil
 import pytest
 
 from alpine_tests.matrix import integration_scenarios
-from alpine_tests.release import KnownFailureError, known_failure
 from alpine_tests.runner import ScenarioFailure, required_host_tools
 
 
@@ -27,7 +26,4 @@ def test_scenario(integration_runner, scenario):
     except ScenarioFailure as exc:
         failure = str(exc)
     if failure is not None:
-        expected = known_failure(scenario)
-        if expected and expected.failure_marker in failure:
-            raise KnownFailureError(f"{expected.reason}\n{failure}")
         pytest.fail(failure, pytrace=False)
